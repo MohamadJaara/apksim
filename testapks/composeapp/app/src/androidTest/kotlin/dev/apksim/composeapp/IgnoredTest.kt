@@ -38,3 +38,20 @@ class IgnoredClassTest {
     throw AssertionError("a test of an @Ignore'd class ran")
   }
 }
+
+/**
+ * A whole class @Ignore'd without @RunWith, as a Kotlin Multiplatform commonTest class is (kotlin.test.Ignore is
+ * org.junit.Ignore on Android): reported ignored as one entry, never run, as with a runner.
+ */
+@Ignore("ignored on purpose: never run")
+class IgnoredClassWithoutRunnerTest {
+  @Test
+  fun neverRuns() {
+    throw AssertionError("a test of an @Ignore'd class without @RunWith ran")
+  }
+
+  @Test
+  fun neverRunsEither() {
+    throw AssertionError("a test of an @Ignore'd class without @RunWith ran")
+  }
+}

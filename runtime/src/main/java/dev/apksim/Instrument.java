@@ -406,7 +406,11 @@ final class Instrument {
         String full = c + "#" + d.getMethodName();
         String bare = c + "#" + stripParameter(d.getMethodName());
         if (drop.contains(c) || drop.contains(full) || drop.contains(bare)) return false;
-        return keep.isEmpty() || keep.contains(c) || keep.contains(full) || keep.contains(bare);
+        if (keep.isEmpty() || keep.contains(c) || keep.contains(full) || keep.contains(bare)) return true;
+        // An @Ignore'd class's one entry (Class#null, IgnoredClassRunner) stands for each of its methods: a selector
+        // naming one of them reports the class ignored rather than selecting nothing.
+        return d.getMethodName() == null && d.getTestClass() != null
+            && d.getTestClass().isAnnotationPresent(org.junit.Ignore.class) && keep.stream().anyMatch(k -> k.startsWith(c + "#"));
       }
 
       @Override

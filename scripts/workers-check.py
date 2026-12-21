@@ -10,7 +10,8 @@ run before them in it kept its result; every entry says which worker ran the tes
 process ran more tests than --recycle-tests allows; the suite's run listener heard one run start in each process, and one
 finish in each that ended by itself (the test app's RecordingListener, through --test-outputs); the failing test's
 bundle has worker.txt and a repro.sh that does not name --test-worker; and --replay-worker runs the same tests in the
-same order before it, and it fails again. Then --workers auto on a budget of WORKERS slots (APKSIM_JOBS, docs/parallel.md): the same
+same order before it, and it fails again. -e class naming a method of an @Ignore'd class without @RunWith reports the
+class once as ignored and runs nothing. Then --workers auto on a budget of WORKERS slots (APKSIM_JOBS, docs/parallel.md): the same
 results, never more slots held, and none once it is over. With --apksim (the Linux image), APP and TEST are paths that apksim sees and
 --local is the folder they are in here. Exits 1 on any problem.
 """
@@ -21,7 +22,7 @@ import capacity
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = "dev.apksim.composeapp."
 CLASSES = ["ThermalTest", "TestApkContextTest", "WallClockTest", "LeftOpenActivityTest", "RunnerListenersTest", "IgnoredTest",
-           "IgnoredClassTest", "ParameterizedSkipTest", "FailureBundleTest", "ProcessDeathTest", "PopupTouchTest",
+           "IgnoredClassTest", "IgnoredClassWithoutRunnerTest", "ParameterizedSkipTest", "FailureBundleTest", "ProcessDeathTest", "PopupTouchTest",
            "conformance.AppCallbacksConformanceTest"]
 CRASHES = {(PKG + "ProcessDeathTest", "b_haltsTheProcess"), (PKG + "ProcessDeathTest", "d_ignoresInterruptsPastItsTimeout")}
 FAILS = (PKG + "FailureBundleTest", "b_composeAssertionFails")
@@ -146,6 +147,13 @@ def main():
     order = [t for _, t in sorted((r[1][3], t) for t, r in again.items() if r[1])]
     if order != [t for _, t in before] + [FAILS] or again.get(FAILS, (None,))[0] != "failed":
         problems.append(f"--replay-worker ran {order} and {FAILS[1]} {again.get(FAILS, (None,))[0]}; expected {before} before it")
+    # The class's one entry (Class#null) stands for each of its methods, so a selector naming one of them reports it.
+    ignored = PKG + "IgnoredClassWithoutRunnerTest"
+    code, picked, _, more = run(a, "selector", out_local, out_seen, ["-e", "class", ignored + "#neverRuns", "--workers", str(a.n)])
+    problems += more
+    if code != 0 or {t: r[0] for t, r in picked.items()} != {(ignored, "null"): "skipped"}:
+        problems.append(f"-e class {ignored}#neverRuns: exit {code}, {sorted((t, r[0]) for t, r in picked.items())}; "
+                        f"expected the class once, ignored")
     problems += budgeted(a, out_local, out_seen, only, one)
     for line in problems:
         print("FAIL " + line)

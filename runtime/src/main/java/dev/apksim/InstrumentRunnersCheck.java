@@ -136,6 +136,8 @@ public final class InstrumentRunnersCheck {
     Filter drop = Instrument.methodFilter(null, name);
     check(only.shouldRun(runner.getDescription()) && !drop.shouldRun(runner.getDescription()),
         label + ": class/notClass filter selects and excludes it");
+    Filter method = Instrument.methodFilter(name + "#wouldFail", null);
+    check(method.shouldRun(runner.getDescription()), label + ": a class C#m filter selects its one ignored entry");
   }
 
   public static void main(String[] args) throws Exception {

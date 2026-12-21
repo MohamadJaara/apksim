@@ -576,6 +576,13 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   exists (a factory reading the instrumentation's arguments or the app's resources fails), class fixtures run once
   per set rather than once, and the test APK's context is published after the Application's onCreate (an Application
   or provider calling getInstrumentation().getContext() at startup gets the app's).
+- A class `@Ignore`'d as a whole is reported ignored as one entry (`Class#null`) and is never built or run, because
+  AndroidJUnitRunner's builder checks `@Ignore` before choosing any runner. `Instrument.runners` hands such a class to
+  JUnit's builder (`IgnoredClassRunner`) with or without `@RunWith`. Without `@RunWith` it used to get SimRunner, which
+  ran each of its methods: a Kotlin Multiplatform `commonTest` class carries no `@RunWith` (`kotlin.test.Ignore` is
+  `org.junit.Ignore` on Android). `-e class C#m` naming one of its methods selects that one entry, as instrument.py's
+  splitting does by naming it `C#null`. `check-instrument-runners.sh`; `IgnoredClassTest` and
+  `IgnoredClassWithoutRunnerTest` in the test app (`workers-check.py`, `affected-check.py`).
 - bindService to a service no installed app has returns false and never calls back, in running instances too (see
   "Bound services"). `LockSupport.parkNanos` on the main thread in a test run
   (`runBlocking`'s event loop) runs the main queue meanwhile, the clock following real time, where `Thread.sleep` does;
