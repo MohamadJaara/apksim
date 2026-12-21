@@ -162,6 +162,7 @@ A run without `--isolate` is one process, as `am instrument` is on a device: tes
 - **Finding the app's leaks:** a run whose tests left half a limit or more ends with a line on stderr that says where they were registered. `--jvm -Dapksim.systemLimits=report` prints it for any number. `=strict` counts them across tests as a device would, but may also refuse a singleton that the `Application` does not hold.
 - **Shards hide leaks:** each process starts at zero, so `--shards` and `--isolate` need more tests to reach a limit.
 - **Turning it off:** `=test` counts each test alone, `=false` removes the limits.
+- **Touch mode carries over:** touch mode belongs to the display, so a test that ends after a key (Tab, a typed character) leaves the next test's windows out of touch mode until something taps the screen, as on an emulator. The first test of a process starts in touch mode, like a freshly booted phone. Taps and keys sent through UiAutomator, `UiAutomation.injectInputEvent` or Espresso switch it for every window of the app, including dialogs and popups opened later. So does the app's own `requestInputMode(InputMode.Keyboard)`. Compose's `performTouchInput` and `performKeyInput` don't switch it, on a device either. A test that needs a known mode can set it with `Instrumentation.setInTouchMode` or `executeShellCommand("apksim touchmode on|off")`. Each `--isolate` process starts in touch mode, whatever the test before it left.
 
 ### Crash &amp; hang resilience
 

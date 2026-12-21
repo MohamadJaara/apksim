@@ -556,6 +556,10 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
     // this thread, so the queue would never be served: dispatch directly, as in test runs.
     if (TestActivities.testRun() || Looper.myLooper() == Looper.getMainLooper()) {
       Uia.connect(real);  // --uia engine: a test's first use of UiAutomation turns accessibility on, as on a device
+      // Touch mode switches before the window gets the event, as on a device (TouchMode.atWindow). The root views
+      // that dispatch it switch too (a DecorView's, a PopupWindow's); this also covers windows apksim has no shadow
+      // for (a Compose Popup's), and for keys the window a device's input dispatcher gives them to.
+      if (onMain(() -> TouchMode.atWindow(Host.keyTarget(Host.rootViews()), event))) return true;
       return super.injectInputEvent(event, sync);
     }
     if (event instanceof android.view.MotionEvent m) {

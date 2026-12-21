@@ -674,6 +674,13 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   it stays in WindowManagerGlobal's views until its die message runs). Either took the focus with it (issue 1090: a
   menu popup under two dialogs, all closed together). And Espresso's
   loopMainThreadUntilIdle also waits for the Compose rule's idling resource, as it is registered on a device.
+- Touch mode is the display's, as on a device (`TouchMode`; control-commands.md `touchmode`): injected taps (UiDevice,
+  UiAutomation, Espresso) enter it and injected keys leave it for every window, a window the app switches itself
+  (Compose's requestInputMode(Keyboard)) switches the others and later ones (a dialog), `Instrumentation.setInTouchMode`
+  reaches open windows, and a test starts in the mode the previous test of its process left. Before, injected input
+  switched nothing and every test started in touch mode, so a suite of Compose keyboard-focus tests that passed on an
+  emulator (where earlier tests had left it) failed: a clickable takes `RequestFocus` only out of touch mode since
+  Compose 1.8. Compose's performTouchInput/performKeyInput switch nothing on a device either (checked).
 - Compose lazy layouts prefetch: after a scroll the item past the viewport is composed and measured in idle time, as
   on a device (a suite counted a second "loading more" row only one of which was on screen). Compose picks a
   scheduler that does nothing when `Build.FINGERPRINT` is "robolectric" (`PrefetchScheduler_androidKt`); the

@@ -424,14 +424,22 @@ public final class TestActivities {
    * back callbacks enabled (API 33+ opt-in, the default from 36) ViewRootImpl gives BACK to the window's top
    * OnBackInvokedCallback before the views see it, and Activity.onKeyUp then leaves BACK alone, so the key did
    * nothing. As ViewRootImpl: the up goes to the top callback (an app's, else the activity's own, which ends in
-   * ActivityClient.onBackPressed below); the down is consumed.
+   * ActivityClient.onBackPressed below); the down is consumed. Keys and touches switch touch mode first, as
+   * ViewRootImpl's early input stage does ({@link TouchMode#atWindow}).
    */
   @Implements(className = "com.android.internal.policy.DecorView", isInAndroidSdk = false)
   public static class ShadowSimDecorView extends org.robolectric.shadows.ShadowViewGroup {
     @org.robolectric.annotation.RealObject private View realDecor;
 
     @Implementation
+    protected boolean dispatchTouchEvent(android.view.MotionEvent e) {
+      TouchMode.atWindow(realDecor, e);
+      return org.robolectric.util.reflector.Reflector.reflector(DecorViewReflector.class, realDecor).dispatchTouchEvent(e);
+    }
+
+    @Implementation
     protected boolean dispatchKeyEvent(android.view.KeyEvent e) {
+      if (TouchMode.atWindow(realDecor, e)) return true;  // a navigation key used up by leaving touch mode
       if (testRun() && e.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK) {
         Activity a = activityOf(realDecor);
         if (a != null && android.window.WindowOnBackInvokedDispatcher.isOnBackInvokedCallbackEnabled(a)) {
@@ -457,6 +465,36 @@ public final class TestActivities {
     interface DecorViewReflector {
       @org.robolectric.util.reflector.Direct
       boolean dispatchKeyEvent(android.view.KeyEvent e);
+
+      @org.robolectric.util.reflector.Direct
+      boolean dispatchTouchEvent(android.view.MotionEvent e);
+    }
+  }
+
+  /** A PopupWindow's root (a Spinner's list, a menu, a dropdown): input reaching it switches touch mode as a DecorView's. */
+  @Implements(className = "android.widget.PopupWindow$PopupDecorView", isInAndroidSdk = false)
+  public static class ShadowSimPopupDecorView extends org.robolectric.shadows.ShadowViewGroup {
+    @org.robolectric.annotation.RealObject private View realDecor;
+
+    @Implementation
+    protected boolean dispatchTouchEvent(android.view.MotionEvent e) {
+      TouchMode.atWindow(realDecor, e);
+      return org.robolectric.util.reflector.Reflector.reflector(PopupDecorViewReflector.class, realDecor).dispatchTouchEvent(e);
+    }
+
+    @Implementation
+    protected boolean dispatchKeyEvent(android.view.KeyEvent e) {
+      if (TouchMode.atWindow(realDecor, e)) return true;
+      return org.robolectric.util.reflector.Reflector.reflector(PopupDecorViewReflector.class, realDecor).dispatchKeyEvent(e);
+    }
+
+    @org.robolectric.util.reflector.ForType(className = "android.widget.PopupWindow$PopupDecorView")
+    interface PopupDecorViewReflector {
+      @org.robolectric.util.reflector.Direct
+      boolean dispatchKeyEvent(android.view.KeyEvent e);
+
+      @org.robolectric.util.reflector.Direct
+      boolean dispatchTouchEvent(android.view.MotionEvent e);
     }
   }
 
@@ -1231,6 +1269,22 @@ public final class TestActivities {
   @Implements(Instrumentation.class)
   public static class ShadowSimInstrumentation extends ShadowInstrumentation {
     @org.robolectric.annotation.RealObject private Instrumentation self;
+
+    /**
+     * The display's touch mode, as the window manager sets it for Instrumentation.setInTouchMode (and resetInTouchMode,
+     * ActivityTestRule's initialTouchMode): the windows already open switch too, as on an API 36 device. Robolectric's
+     * only set the answer for windows added later.
+     */
+    @Implementation
+    protected void setInTouchMode(boolean inTouch) {
+      if (!TouchMode.on()) {
+        super.setInTouchMode(inTouch);
+      } else if (Looper.myLooper() == Looper.getMainLooper()) {
+        TouchMode.set(inTouch);
+      } else {
+        post(() -> TouchMode.set(inTouch));  // the window manager tells the windows later, on their thread
+      }
+    }
 
     /**
      * RoboMonitoringInstrumentation.onCreate registers its monitor and then calls this, before the test's Application is
