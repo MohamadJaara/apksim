@@ -578,11 +578,22 @@ public final class TestActivities {
       super.finishAffinity();
     }
 
-    /** Every activity is in the one task ({@link AppTasks}); -1 once it has finished and gone, as on a device (a recreated one's token lives on). */
+    /**
+     * The task it started in ({@link AppTasks}), also while it finishes; -1 once it has finished and gone, as on a device
+     * (a recreated one's record lives on).
+     */
     @Implementation
     @Override
     protected int getTaskId() {
-      return realActivity.isDestroyed() && realActivity.isFinishing() ? -1 : AppTasks.ID;
+      return realActivity.isDestroyed() && realActivity.isFinishing() ? -1 : AppTasks.of(realActivity);
+    }
+
+    /** Every activity record is attached to its controller before onCreate: it joins the task then, or starts a new one. */
+    @Override
+    @SuppressWarnings("rawtypes")
+    public <T extends Activity> void attachController(ActivityController controller) {
+      super.attachController(controller);
+      AppTasks.attached(realActivity, controller);
     }
 
     @Implementation

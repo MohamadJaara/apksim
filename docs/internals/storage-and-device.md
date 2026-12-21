@@ -210,13 +210,24 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   216 MB, never `lowMemory`), on every `--device`, not the host's memory: an app on a 64 GB Mac would size its caches for it. The
   `memory` command sends trim callbacks and does not change these figures. `getDeviceConfigurationInfo`: touch screen, keyboard and navigation from
   the system's Configuration (`Device.configuration`; a TV's follow), GLES 3.0, the newest a context here has (`ShadowSimGLES30`; nothing of GLES loads for the question).
-- `AppTasks`: the app's one task, id 1 in `Activity.getTaskId()`, `getAppTasks()` and `dumpsys activity` (`Host` keeps one stack). Its info is read from
+- `AppTasks`: the app's one task, whose id `Activity.getTaskId()`, `getAppTasks()` and `dumpsys activity` give (`Host` keeps one stack). Its info is read from
   the activities alive at the call, the one whose onCreate is running included (`appTasks[0].setExcludeFromRecents(true)` is called there).
-  `finishAndRemoveTask` finishes them all after the call returns, without the app's own `finish()`, as the system does: a running
-  instance then exits, and its exit line names the caller. `moveToFront` comes back from `home` (not from `lock`; not under `apksim os`, where the shell
+  `AppTask.finishAndRemoveTask` takes the task out of `getAppTasks()` in the call and finishes the activities it had then on the main thread
+  after the call returns, without the app's own `finish()`, as the system does: a running instance then exits, and its exit line names the caller.
+  Ids, as an API 36 emulator gives them: an activity that starts while no other is alive starts a new task with a new id (1, then one more
+  each time), whether the last one was removed (`finishAndRemoveTask`, either kind) or only finished (`finish()`, `ActivityScenario.close()`):
+  the emulator gave each `ActivityScenario.launch` after a close a new id too, and never gives one twice, so an app that warns once per task
+  warns again. One started while another is alive joins its task, so `FLAG_ACTIVITY_MULTIPLE_TASK`, `NEW_DOCUMENT` and `documentLaunchMode` get a
+  new id only when no task is left; over a live activity they share its id, where a device makes a second task (one task, one stack: two would
+  need a stack per task). An activity keeps its task's id while it finishes (an AppTask handle for a removed task then throws, "Unable to find task
+  ID n"), -1 once destroyed; a recreated one keeps it (the same `ActivityController`, `ShadowSimActivity.attachController`), and so do those the
+  `process-death` command rebuilds (`AppTasks.rebuild`), as the system keeps a task through its process's death. A running instance exits when its
+  last activity finishes, so its task is always 1, also after an MCP process death in a new JVM. Checked with `AppTaskTest` on the emulator and here.
+  `moveToFront` comes back from `home` (not from `lock`; not under `apksim os`, where the shell
   says who is in front: one stderr line). `addAppTask` answers -1. Not done: there is no Recents screen, so an app whose last activity has finished has no
   task, where a device keeps the entry until it is removed; none in Application.onCreate before the first activity; `moveTaskTo` and
-  `requestWindowingLayer` never call back; `getRunningTasks` and `getRecentTasks` are still empty.
+  `requestWindowingLayer` never call back; `getRunningTasks` and `getRecentTasks` are still empty; `Activity.finishAndRemoveTask` finishes
+  only the caller (a device takes the rest of its task too), and `isTaskRoot` is Robolectric's (true).
 - `ShadowSimBatteryManager`: the properties come from the sticky ACTION_BATTERY_CHANGED (`SystemBroadcasts.battery`: full, discharging, as before; now with its
   icon, cycle count and charging status), so the two agree, also after a sticky broadcast a test sends. 4,000 mAh when full; the current is negative while
   discharging. The energy counter stays `Long.MIN_VALUE`, as on the emulator.
