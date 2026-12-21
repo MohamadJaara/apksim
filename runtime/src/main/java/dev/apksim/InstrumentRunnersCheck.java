@@ -138,6 +138,8 @@ public final class InstrumentRunnersCheck {
         label + ": class/notClass filter selects and excludes it");
     Filter method = Instrument.methodFilter(name + "#wouldFail", null);
     check(method.shouldRun(runner.getDescription()), label + ": a class C#m filter selects its one ignored entry");
+    Filter missing = Instrument.methodFilter(name + "#noSuchMethod", null);
+    check(!missing.shouldRun(runner.getDescription()), label + ": a class C#m filter naming no method of it selects nothing");
   }
 
   public static void main(String[] args) throws Exception {

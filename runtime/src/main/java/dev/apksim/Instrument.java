@@ -408,9 +408,12 @@ final class Instrument {
         if (drop.contains(c) || drop.contains(full) || drop.contains(bare)) return false;
         if (keep.isEmpty() || keep.contains(c) || keep.contains(full) || keep.contains(bare)) return true;
         // An @Ignore'd class's one entry (Class#null, IgnoredClassRunner) stands for each of its methods: a selector
-        // naming one of them reports the class ignored rather than selecting nothing.
-        return d.getMethodName() == null && d.getTestClass() != null
-            && d.getTestClass().isAnnotationPresent(org.junit.Ignore.class) && keep.stream().anyMatch(k -> k.startsWith(c + "#"));
+        // naming one of them reports the class ignored rather than selecting nothing. A name it lacks selects nothing.
+        Class<?> t = d.getTestClass();
+        if (d.getMethodName() != null || t == null || !t.isAnnotationPresent(org.junit.Ignore.class)) return false;
+        java.util.Set<String> methods = new java.util.HashSet<>();
+        for (java.lang.reflect.Method m : t.getMethods()) methods.add(m.getName());
+        return keep.stream().anyMatch(k -> k.startsWith(c + "#") && methods.contains(stripParameter(k.substring(c.length() + 1))));
       }
 
       @Override
