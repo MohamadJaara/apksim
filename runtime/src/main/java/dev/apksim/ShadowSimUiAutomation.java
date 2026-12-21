@@ -552,15 +552,37 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
   @Implementation
   @Override
   protected boolean injectInputEvent(android.view.InputEvent event, boolean sync) {
+    // --uia engine: a test's first use of UiAutomation turns accessibility on, as on a device
+    if (TestActivities.testRun() || Looper.myLooper() == Looper.getMainLooper()) Uia.connect(real);
+    return deliver(event, sync);
+  }
+
+  /**
+   * An event as a device's input system delivers it to the app's windows: UiAutomation.injectInputEvent, and
+   * Instrumentation.send*Sync (TestActivities.ShadowSimInstrumentation), which on a device inject through the input
+   * manager and do not connect UiAutomation. Keys and trackball moves go to the focused window, touches to the window
+   * under them. Returns once the window has handled it.
+   */
+  static boolean deliver(android.view.InputEvent event, boolean sync) {
+    if (event instanceof android.view.MotionEvent m
+        && m.isFromSource(android.view.InputDevice.SOURCE_CLASS_TRACKBALL)) {
+      // ViewRootImpl gives a trackball move to the focused window's views; Robolectric (and the Host's queue) would
+      // take it for a touch. Not turned into D-pad keys when no view takes it, as ViewRootImpl's synthetic stage does.
+      return onMainPosted(() -> {
+        View root = Host.keyTarget(Host.rootViews());
+        return root != null && root.dispatchTrackballEvent(m);
+      });
+    }
     // On the main thread (an instrumentation's onCreate, runOnMainSync) the Host loop that would take the event is
     // this thread, so the queue would never be served: dispatch directly, as in test runs.
     if (TestActivities.testRun() || Looper.myLooper() == Looper.getMainLooper()) {
-      Uia.connect(real);  // --uia engine: a test's first use of UiAutomation turns accessibility on, as on a device
-      // Touch mode switches before the window gets the event, as on a device (TouchMode.atWindow). The root views
-      // that dispatch it switch too (a DecorView's, a PopupWindow's); this also covers windows apksim has no shadow
-      // for (a Compose Popup's), and for keys the window a device's input dispatcher gives them to.
-      if (onMain(() -> TouchMode.atWindow(Host.keyTarget(Host.rootViews()), event))) return true;
-      return super.injectInputEvent(event, sync);
+      return onMainPosted(() -> {
+        // Touch mode switches before the window gets the event, as on a device (TouchMode.atWindow). The root views
+        // that dispatch it switch too (a DecorView's, a PopupWindow's); this also covers windows apksim has no shadow
+        // for (a Compose Popup's), and for keys the window a device's input dispatcher gives them to.
+        if (TouchMode.atWindow(Host.keyTarget(Host.rootViews()), event)) return true;
+        return ShadowUiAutomation.injectInputEvent(event);  // what Robolectric's instance method does
+      });
     }
     if (event instanceof android.view.MotionEvent m) {
       int masked = m.getActionMasked();
@@ -721,6 +743,28 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
   }
 
   // ------------------------------------------------------------------------------------------------------------------
+
+  /**
+   * As {@link #onMain}, but from another thread of a test run the work is posted to the main looper, which the test
+   * body runs while it waits for that thread (a latch, a sleep), and this waits for it. onMain's runOnMainSyncNoIdle
+   * runs it on the calling thread in a test run's looper mode, where window lookups that must be on the main thread
+   * (ActivityLifecycleMonitor's) threw: input a test sent from its own thread (Instrumentation.sendKeyDownUpSync).
+   */
+  private static <T> T onMainPosted(Callable<T> work) {
+    if (Looper.myLooper() == Looper.getMainLooper() || !TestActivities.testRun()) return onMain(work);
+    java.util.concurrent.FutureTask<T> task = new java.util.concurrent.FutureTask<>(work);
+    new android.os.Handler(Looper.getMainLooper()).post(task);
+    try {
+      return task.get();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    } catch (java.util.concurrent.ExecutionException e) {
+      if (e.getCause() instanceof RuntimeException r) throw r;
+      if (e.getCause() instanceof Error r) throw r;
+      throw new IllegalStateException(e.getCause());
+    }
+  }
 
   /** Runs on the main thread: the test's own thread here (Instrument), or posted there from another one. */
   private static <T> T onMain(Callable<T> work) {

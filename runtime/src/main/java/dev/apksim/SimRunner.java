@@ -666,6 +666,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"com.android.internal.policy.DecorView", "dev.apksim.TestActivities$ShadowSimDecorView", "0"},
       {"android.widget.PopupWindow$PopupDecorView", "dev.apksim.TestActivities$ShadowSimPopupDecorView", "0"},
       {"android.app.Instrumentation", "dev.apksim.TestActivities$ShadowSimInstrumentation", "0"},
+      {"android.app.Instrumentation$ActivityMonitor", "dev.apksim.TestActivities$ShadowSimActivityMonitor", "0"},
       {"android.app.Application", "dev.apksim.AppCallbacks$ShadowSimApplication", "0"},
       {"android.view.TextureView", "dev.apksim.video.ShadowSimTextureView", "0"},
       {"android.view.SurfaceView", "dev.apksim.video.ShadowSimSurfaceView", "0"},

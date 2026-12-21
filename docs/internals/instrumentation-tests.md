@@ -666,6 +666,31 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   latch, an interrupt and the deadline between them, not `ShadowLooper.idle()`: an endless frame loop (a Compose
   Popup, an animation that never ends) never lets that return with Robolectric's unpaused Choreographer, nor a
   Runnable that posts itself again in either clock mode, and a wait or sleep under one never ended.
+- `Instrumentation.sendKeySync`, `sendKeyDownUpSync`, `sendCharacterSync`, `sendStringSync`, `sendPointerSync` and
+  `sendTrackballEventSync` from the test body deliver the event and return once the app has handled it, as a device's
+  WAIT_FOR_FINISH injection does (`TestActivities.ShadowSimInstrumentation`, `InstrumentationInputTest`). Before, the
+  framework's `validateNotAppThread` threw ("can not be called from the main application thread"), since the body is on
+  the main thread, and from a test's own thread Robolectric's input manager dropped the event. Keys and trackball moves
+  go to the focused window (a dialog's), a touch to the window under it, through the same path as
+  `UiAutomation.injectInputEvent` (`ShadowSimUiAutomation.deliver`, without connecting UiAutomation), so touch mode
+  switches as ViewRootImpl's early stage does: a typing or navigation key leaves it, a touch down enters it, Back leaves
+  it alone. On the main thread the call then runs what the handling queued for now, up to a marker
+  (`TestActivities.runInputWork`: a View's click posted on its up), as a device's main thread does while its test thread
+  goes on. "The body" is `TestActivities.onInstrumentationThread`: the main thread outside a dispatch and outside work a
+  device runs there (runOnMainSync, onActivity, runOnUiThread, lifecycle calls), so a call from inside those still
+  throws, as on a device; unlike Room's check it does not need JUnit's frame (a rule's code counts). From another thread
+  of a test run the work is posted to the main looper and waited for (`onMainPosted`: Robolectric's
+  `runOnMainSyncNoIdle` runs it on the calling thread in a test run, where `getViewRoots` then threw). In a running
+  instance (a live `am instrument`, whose body has its own thread) the events take the Host's input queue, as
+  UiAutomation's do. Not done: a trackball move no view takes is not turned into D-pad keys (ViewRootImpl's synthetic
+  stage), an open soft keyboard does not see keys first, and `invokeContextMenuAction` (deprecated; a D-pad long press)
+  still throws from the body. `Instrumentation.waitForMonitor` and `waitForMonitorWithTimeout` (ActivityMonitor's
+  waits, `ShadowSimActivityMonitor`) run the main queue while they wait, the clock following real time, as `await` does:
+  with `--start-activities` the activity an app starts comes up in a message of its own, which a wait in the body held
+  back (the timed wait gave null, the other never returned; `ActivityMonitorWaitTest`). `runOnMainSync`,
+  `waitForIdleSync` and `startActivitySync` are Robolectric's (RoboMonitoringInstrumentation, ShadowInstrumentation),
+  which run on the main thread. A monitor's `getHits()` stays 0 (Robolectric's execStartActivity does not count
+  monitors); its activity is matched when created.
 - Views draw after each traversal (`ShadowSimViewRootImpl`: recorded into a display list that is dropped, or kept for a test movie's frames, so
   View.computeScroll runs and Scroller-driven moves finish), a focusable window on top (a dialog) takes the window
   focus (`ShadowSimWindowManagerImpl`: Espresso looks in the focused window; in running instances too), and when the
