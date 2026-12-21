@@ -12,12 +12,24 @@ import org.robolectric.annotation.Implements;
  * every such library failed on first use. Here it is one shared java.lang.ref.Cleaner, made on the first call: the
  * same public type, one instance for the process and a daemon thread running the actions, as on a device. Its thread
  * is apksim's (named so Crashes does not take it for the app's); a Cleaner swallows what an action throws, on a device
- * too.
+ * too. docs/internals/robolectric-overrides.md "Framework code that reaches JDK internals" lists the other such calls.
  */
 @Implements(value = SystemCleaner.class, minSdk = 33)
 public class ShadowSimSystemCleaner {
   private static final class Shared {
-    static final Cleaner CLEANER = Cleaner.create(r -> new Thread(r, "apksim-system-cleaner"));
+    static final Cleaner CLEANER = Cleaner.create(Shared::thread);
+
+    /**
+     * Set up as the JDK's common cleaner thread is, whichever thread asks first: its priority, no context class loader
+     * and no inheritable thread-locals of the caller (a low-priority worker asking first would otherwise slow every
+     * later action and keep its locals for the life of the process). Cleaner makes it a daemon.
+     */
+    private static Thread thread(Runnable r) {
+      Thread t = new Thread(null, r, "apksim-system-cleaner", 0, false);
+      t.setPriority(Thread.MAX_PRIORITY - 2);
+      t.setContextClassLoader(null);
+      return t;
+    }
   }
 
   @Implementation
