@@ -12,7 +12,8 @@ import org.robolectric.annotation.Implements;
  * every such library failed on first use. Here it is one shared java.lang.ref.Cleaner, made on the first call: the
  * same public type, one instance for the process and a daemon thread running the actions, as on a device. Its thread
  * is apksim's (named so Crashes does not take it for the app's); a Cleaner swallows what an action throws, on a device
- * too. docs/internals/robolectric-overrides.md "Framework code that reaches JDK internals" lists the other such calls.
+ * too. docs/internals/robolectric-overrides.md "Stand-ins for the JDK classes the framework calls"
+ * lists the other such calls.
  */
 @Implements(value = SystemCleaner.class, minSdk = 33)
 public class ShadowSimSystemCleaner {
