@@ -287,3 +287,11 @@ first call on the manager then crashed. The answers below were compared with an 
   `ShadowSimTelephony` (`TelephonyManager`, `TelecomManager`), `ShadowAnnouncedSmsManager.getSubscriptionId`, and a
   sticky `SIM_STATE_CHANGED = ABSENT` broadcast in `SystemBroadcasts` return consistent no-SIM answers
   (`NoSimTelephonyTest`).
+- `ShadowSimSystemCleaner`: `android.system.SystemCleaner.cleaner()` (API 33) is one shared `java.lang.ref.Cleaner`
+  with an `apksim-system-cleaner` daemon thread, made on the first call. The framework's body returns
+  `jdk.internal.ref.CleanerFactory.cleaner()`, a package `java.base` does not export to the app's classes, so the
+  first call threw IllegalAccessError, and with it every library whose uniffi-generated Kotlin bindings free their
+  Rust objects through it (`SystemCleanerTest`). The other framework code that reaches a package `java.base` does not
+  export (`jdeps -verbose:class -e '^(jdk\.internal|sun)\..*'` on the android-all jar) is either shadowed already
+  (`BaseDexClassLoader`, `ClassPathURLStreamHandler`), a `java.*` class the JDK's own copy replaces, or not reached
+  by app code; see the pull request that added this shadow for the list.
