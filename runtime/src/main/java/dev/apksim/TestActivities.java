@@ -397,28 +397,26 @@ public final class TestActivities {
   }
 
   /**
-   * Runs the main queue until {@code done} holds or {@code nanos} pass (Long.MAX_VALUE: no limit), the clock moving on
-   * by the real time waited, as {@link #await} does for a latch: for a wait whose end the main thread brings (an
-   * activity monitor's hit). True when {@code done} holds. An interrupt does not end it (the framework's waits ignore
-   * them); the flag is kept for the caller.
+   * Runs the main queue until {@code done} holds, the thread is interrupted, or {@code nanos} pass (Long.MAX_VALUE: no
+   * limit), the clock moving on by the real time waited, as {@link #await} does for a latch: for a wait whose end the
+   * main thread brings (an activity monitor's hit). True when {@code done} holds; on interrupt it returns false with
+   * the interrupt flag kept, so JUnit's FailOnTimeout fails an untimed wait cleanly instead of hitting its halt
+   * watchdog.
    */
   static boolean pumpUntil(java.util.function.BooleanSupplier done, long nanos) {
     org.robolectric.shadows.ShadowLooper main = Shadow.extract(Looper.getMainLooper());
     long start = System.nanoTime();
-    boolean interrupted = false;
-    try {
-      while (true) {
-        interrupted |= Thread.interrupted();
-        runDue(main, done, deadline(start, nanos));
-        if (done.getAsBoolean()) return true;
-        long left = nanos == Long.MAX_VALUE ? Long.MAX_VALUE : nanos - (System.nanoTime() - start);
-        if (left <= 0) return false;
-        long stepStart = System.nanoTime();
-        java.util.concurrent.locks.LockSupport.parkNanos(Math.min(left, 2_000_000L));
-        advanceClock(System.nanoTime() - stepStart);
-      }
-    } finally {
-      if (interrupted) Thread.currentThread().interrupt();
+    while (true) {
+      if (done.getAsBoolean()) return true;
+      if (Thread.currentThread().isInterrupted()) return false;
+      runDue(main, done, deadline(start, nanos));
+      if (done.getAsBoolean()) return true;
+      if (Thread.currentThread().isInterrupted()) return false;
+      long left = nanos == Long.MAX_VALUE ? Long.MAX_VALUE : nanos - (System.nanoTime() - start);
+      if (left <= 0) return false;
+      long stepStart = System.nanoTime();
+      java.util.concurrent.locks.LockSupport.parkNanos(Math.min(left, 2_000_000L));
+      advanceClock(System.nanoTime() - stepStart);
     }
   }
 
