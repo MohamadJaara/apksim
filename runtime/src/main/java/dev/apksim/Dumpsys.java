@@ -58,7 +58,7 @@ final class Dumpsys {
   }
 
   private static String record(String pkg, String cls, int hash) {
-    return "ActivityRecord{" + Integer.toHexString(hash) + " u0 " + component(pkg, cls) + " t1}";
+    return "ActivityRecord{" + Integer.toHexString(hash) + " u0 " + component(pkg, cls) + " t" + AppTasks.id() + "}";
   }
 
   /** The stack's entries as {class, state} from the top. */

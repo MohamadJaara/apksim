@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.IAppTask;
 import android.app.IApplicationThread;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
 import android.os.Binder;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Supplier;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
@@ -36,7 +38,9 @@ import org.robolectric.util.ReflectionHelpers;
  * <p>Ids: a task that starts once the one before it is gone (finished, or removed with finishAndRemoveTask) is a new
  * task with a new id, as on a device, where ids are never given twice: the first is 1, each after it one more. An
  * activity keeps the id of the task it started in (a recreated one its predecessor's: the same ActivityController),
- * also while it finishes; an activity started while another is alive joins that task, whatever its flags.
+ * also while it finishes; an activity started while another is alive joins that task, whatever its flags. Whether one
+ * is alive is what was so when the app asked for the start ({@link #requested}): apksim makes the activity later, and in
+ * a hand-off (startActivity(next), then finish()) the one that asked is finishing by then.
  */
 final class AppTasks {
   private AppTasks() {}
@@ -51,8 +55,20 @@ final class AppTasks {
   /** The task each activity record started in, by its controller (which a recreated activity takes over). Guarded by AppTasks.class. */
   private static final Map<Object, Integer> BY_RECORD = new WeakHashMap<>();
 
-  /** Activities whose task was removed (AppTask.finishAndRemoveTask): out of it at the call, before they finish on the main thread. */
+  /**
+   * Activities whose task was removed (finishAndRemoveTask, either kind): out of it at the call, before they finish on
+   * the main thread, and what one of them starts afterwards does not join it.
+   */
   private static final Set<Activity> REMOVED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+  /**
+   * The task a start the app asked for goes to, by its Intent (compared by identity: Intent has no equals); one that
+   * is not here starts a new task unless another activity is alive. Guarded by AppTasks.class.
+   */
+  private static final Map<Intent, Integer> REQUESTED = new WeakHashMap<>();
+
+  /** The task the activity being made was asked to start in ({@link #start}), or null. Main thread. */
+  private static Integer starting;
 
   /** Set while activities are rebuilt in the task they had (the process-death command): no new task for them. Main thread. */
   private static boolean rebuilding;
@@ -74,7 +90,7 @@ final class AppTasks {
 
   /**
    * From ShadowSimActivity.attachController, before onCreate: an activity record joins the task, or starts a new one
-   * when none is left. Main thread.
+   * when none is left and it was not asked for from the current one. Main thread.
    */
   static void attached(Activity a, Object record) {
     if (record == null) return;
@@ -84,10 +100,59 @@ final class AppTasks {
     }
     synchronized (AppTasks.class) {
       if (BY_RECORD.containsKey(record)) return;  // recreated: the same record, the same task
+      alive |= starting != null && starting == current;
       if (started && !alive) current++;
       started = true;
       BY_RECORD.put(record, current);
     }
+  }
+
+  /**
+   * The app asked for a start (Instrumentation.execStartActivity) from {@code who}. The task it goes to is settled now, as
+   * the system settles it in the call (AOSP 16, ActivityStarter): the one that has an activity that is not finishing;
+   * else, without NEW_TASK, the caller's own, although it is finishing (computeTargetTask), unless that was removed; else
+   * a new one (findTask passes over a task whose activities are all finishing). Any thread.
+   */
+  static void requested(Intent intent, Context who) {
+    Integer task = null;
+    if (!activities().isEmpty()) {
+      task = id();
+    } else if (who instanceof Activity a && (intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) == 0) {
+      while (a.getParent() != null) a = a.getParent();
+      if (!a.isDestroyed() && !REMOVED.contains(a)) task = of(a);
+    }
+    synchronized (AppTasks.class) {
+      if (task == null) REQUESTED.remove(intent); else REQUESTED.put(intent, task);
+    }
+  }
+
+  /** Makes, with {@code make}, the activity that {@code intent} starts: it goes to the task settled when the app asked. Main thread. */
+  static <T> T start(Intent intent, Supplier<T> make) {
+    synchronized (AppTasks.class) {
+      starting = REQUESTED.get(intent);
+    }
+    try {
+      return make.get();
+    } finally {
+      starting = null;
+    }
+  }
+
+  /** The task of {@code a} was removed: a start asked for before that and not made yet does not bring its id back. */
+  static void removed(List<Activity> a) {
+    REMOVED.addAll(a);
+    synchronized (AppTasks.class) {
+      REQUESTED.clear();  // with an activity of the task left (finishAndRemoveTask of one above it), attached finds that one
+    }
+  }
+
+  /** No task yet, as in a new process: a standby's warm-up had an activity of its own, and the launch it becomes is the first. */
+  static synchronized void reset() {
+    current = FIRST;
+    started = false;
+    BY_RECORD.clear();
+    REQUESTED.clear();
+    REMOVED.clear();
   }
 
   /** Runs {@code r}, whose activities replace the task's own and stay in it (the process-death command). Main thread. */
@@ -189,7 +254,7 @@ final class AppTasks {
     public void finishAndRemoveTask() {
       Throwable by = new Throwable("AppTask.finishAndRemoveTask()");
       List<Activity> removed = activities(id);
-      REMOVED.addAll(removed);  // the system removes the task in the call: gone from getAppTasks at once
+      removed(removed);  // the system removes the task in the call: gone from getAppTasks at once
       onMain(() -> {
         List<Activity> all = new ArrayList<>(removed);
         all.removeIf(a -> a.isFinishing() || a.isDestroyed());

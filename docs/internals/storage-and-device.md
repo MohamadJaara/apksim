@@ -214,15 +214,22 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   the activities alive at the call, the one whose onCreate is running included (`appTasks[0].setExcludeFromRecents(true)` is called there).
   `AppTask.finishAndRemoveTask` takes the task out of `getAppTasks()` in the call and finishes the activities it had then on the main thread
   after the call returns, without the app's own `finish()`, as the system does: a running instance then exits, and its exit line names the caller.
-  Ids, as an API 36 emulator gives them: an activity that starts while no other is alive starts a new task with a new id (1, then one more
+  Ids, as an API 36 emulator gives them: an activity asked for while no other is alive starts a new task with a new id (1, then one more
   each time), whether the last one was removed (`finishAndRemoveTask`, either kind) or only finished (`finish()`, `ActivityScenario.close()`):
   the emulator gave each `ActivityScenario.launch` after a close a new id too, and never gives one twice, so an app that warns once per task
-  warns again. One started while another is alive joins its task, so `FLAG_ACTIVITY_MULTIPLE_TASK`, `NEW_DOCUMENT` and `documentLaunchMode` get a
+  warns again. Which task a start goes to is settled when the app asks for it (`AppTasks.requested`, from `execStartActivity`), as in the
+  system's call, not when apksim makes the activity: after `startActivity(next); finish()` the caller is finishing by then, and `next` got a new id.
+  As AOSP 16's `ActivityStarter` does it: the task with an activity that is not finishing; else, without `NEW_TASK`, the finishing caller's own
+  (`finish(); startActivity(next)`); else a new one. Once `finishAndRemoveTask`, either kind, has left no activity, it is a new one: with `NEW_TASK` that is
+  AOSP's rule, without it not compared with a device. A start asked for before the removal and made after it gets a new id too, where a device removes that activity with the task. A finishing caller's start of a `singleTask` activity, which the system treats as `NEW_TASK`, stays in the
+  caller's task here. `StartActivityTest` has the hand-offs (`--start-activities`). One started while another is alive joins its task, so `FLAG_ACTIVITY_MULTIPLE_TASK`, `NEW_DOCUMENT` and `documentLaunchMode` get a
   new id only when no task is left; over a live activity they share its id, where a device makes a second task (one task, one stack: two would
   need a stack per task). An activity keeps its task's id while it finishes (an AppTask handle for a removed task then throws, "Unable to find task
   ID n"), -1 once destroyed; a recreated one keeps it (the same `ActivityController`, `ShadowSimActivity.attachController`), and so do those the
-  `process-death` command rebuilds (`AppTasks.rebuild`), as the system keeps a task through its process's death. A running instance exits when its
-  last activity finishes, so its task is always 1, also after an MCP process death in a new JVM. Checked with `AppTaskTest` on the emulator and here.
+  `process-death` command rebuilds (`AppTasks.rebuild`), as the system keeps a task through its process's death. A running instance's
+  first task is 1, cold or warm (the activity of a standby's warm-up had it too, so `StandbyWarmup` ends with `AppTasks.reset`; until then a warm
+  launch began at 2), also after an MCP process death in a new JVM, and stays 1 while an activity is left (a hand-off
+  included); the `restart` command, which drops the stack first, and a start after the last one finished, by the rules above, give the next id. The ids of launches, removals and `recreate()` were checked with `AppTaskTest` on the emulator and here.
   `moveToFront` comes back from `home` (not from `lock`; not under `apksim os`, where the shell
   says who is in front: one stderr line). `addAppTask` answers -1. Not done: there is no Recents screen, so an app whose last activity has finished has no
   task, where a device keeps the entry until it is removed; none in Application.onCreate before the first activity; `moveTaskTo` and

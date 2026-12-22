@@ -181,6 +181,19 @@ class AppTaskTest {
     }
   }
 
+  /** The test does not wait for the finished activity's destroy (ActivityScenario.launch idles the main thread itself). */
+  @Test
+  fun aLaunchRightAfterTheLastActivityFinishedIsANewTask() {
+    val finishing = ActivityScenario.launch(MainActivity::class.java)
+    var first = -1
+    finishing.onActivity {
+      first = it.taskId
+      it.finish()
+    }
+    ActivityScenario.launch(MainActivity::class.java).use { next -> next.onActivity { assertNotEquals(first, it.taskId) } }
+    finishing.close()
+  }
+
   /** A recreated activity is the same record in the same task. */
   @Test
   fun recreateKeepsTheTask() {

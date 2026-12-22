@@ -64,7 +64,7 @@ public final class TestActivities {
     List<View> views = ReflectionHelpers.getField(android.view.WindowManagerGlobal.getInstance(), "mViews");
     List<Activity> out = new ArrayList<>();
     for (View v : new ArrayList<>(views)) {
-      Activity a = activityOf(v);
+      Activity a = v == null ? null : activityOf(v);  // null: the main thread removed a window during the copy
       if (a != null && !a.isFinishing() && !a.isDestroyed() && !out.contains(a)) out.add(a);
     }
     return out;
@@ -613,6 +613,7 @@ public final class TestActivities {
     protected void finishAndRemoveTask() {
       Exits.finishing(realActivity, "finishAndRemoveTask");
       Bundles.finishing(realActivity);
+      AppTasks.removed(List.of(realActivity));
       super.finishAndRemoveTask();
       // Destroyed as finish() is (Robolectric's only marks it finishing); in a running instance Host's loop does it.
       if (testRun()) {
@@ -1545,8 +1546,10 @@ public final class TestActivities {
       }
       Instrumentation.ActivityResult r = super.execStartActivity(who, contextThread, token, target, intent, requestCode, options);
       Restarts.started(intent);  // running instances: a start just before an exit is the app restarting (issue 658)
+      AppTasks.requested(intent, who);
       if (testRun() && requestCode < 0) {
         Intent copy = new Intent(intent);
+        AppTasks.requested(copy, who);
         post(() -> ActivityController.whenSettled(() -> deliverToRunning(copy)));  // not inside a pause or stop
       }
       return r;
@@ -1559,6 +1562,7 @@ public final class TestActivities {
         String target, Intent intent, int requestCode, Bundle options) {
       Instrumentation.ActivityResult r = super.execStartActivity(who, contextThread, token, target, intent, requestCode, options);
       Restarts.started(intent);
+      AppTasks.requested(intent, who);
       return r;
     }
 
@@ -1581,7 +1585,7 @@ public final class TestActivities {
       if (below != null && top.isResumed()) below.pause();
       Intent start = new Intent(intent);
       if (start.getComponent() == null) start.setComponent(new android.content.ComponentName(info.packageName, info.name));
-      org.robolectric.Robolectric.buildActivity(cls, start).setup();
+      AppTasks.start(intent, () -> org.robolectric.Robolectric.buildActivity(cls, start)).setup();
       // Those below are stopped and hidden, as ActivityThread hides a stopped activity's window (UiAutomator found the
       // views of every activity below, and screenshots and failure bundles drew them under the top one), unless the
       // new one is see-through (a dialog-themed activity): then they stay visible, paused.
