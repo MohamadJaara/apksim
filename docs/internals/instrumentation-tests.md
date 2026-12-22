@@ -637,10 +637,11 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   were loaded). The JVM verifies a redefined class whatever `-XX:-BytecodeVerificationRemote` says, the boot loader's
   too (MockK's object mocks retransform java.lang.Object), and neither translated classes nor the advice Byte Buddy
   inlines from the mocking library's (translated) classes have frames. The advice's writes to its parameters
-  (`returned = callable.call()`, the stubbed answer) reach the advised method only because the translator keeps an
-  advice method's parameters in their own slots (translator-and-caches.md, "Byte Buddy advice"); before that, every
-  stub answered null. `MockkTest` (final class of the app, suspend function, a suspending operator called from a
-  coroutine the main thread starts, `mockkObject`, `mockkStatic`, `mockkConstructor`, `ByteBuddyAgent.install()`).
+  (`returned = callable.call()`, the stubbed answer) reach the advised method only because the translator keeps
+  the parameters an advice may write in their own slots (translator-and-caches.md, "Byte Buddy advice"); before that,
+  every stub answered null, as it still does with a test APK dexed by D8 `--release`, which drops that write.
+  `MockkTest` (final class of the app, suspend function, a suspending operator called from a coroutine
+  the main thread starts, `mockkObject`, `mockkStatic`, `mockkConstructor`, `ByteBuddyAgent.install()`).
   Checked by a trace: self-attach failing, then a VerifyError from `retransformClasses` (frames), then null answers
   (the advice's parameter copy). Not done: a JVM started without `jdk.management` (none apksim ships) gets no agent and
   the old error, after `[apksim] Java agent not loaded: ...`; an agent another library loads after apksim's runs after

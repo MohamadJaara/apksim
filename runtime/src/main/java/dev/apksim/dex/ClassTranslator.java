@@ -402,7 +402,7 @@ public final class ClassTranslator implements Opcodes {
         try {
           Integer chunkUnits = split.get(m.name() + m.descriptor());
           MethodTranslator mt = new MethodTranslator(dex, mv, chunkUnits != null ? cw : null, m.name(), isInterface, hierarchy, code, name, (access & ACC_STATIC) != 0, m.params(), m.ret(), node == null && PEEPHOLE, refSink);
-          if (annots != null && isAdvice(annots)) mt.parametersInPlace();
+          if (annots != null && pa != null && isAdvice(annots)) mt.parametersInPlace(writableParams(pa, m.params().length));
           mt.superInterfaces(itf -> {
             if (addedInterfaces.add(itf)) interfacesGrew = true;
           });
@@ -557,6 +557,31 @@ public final class ClassTranslator implements Opcodes {
       if (type.endsWith("/asm/Advice$OnMethodEnter;") || type.endsWith("/asm/Advice$OnMethodExit;")) return true;
     }
     return false;
+  }
+
+  /**
+   * Which of an advice method's {@code count} parameters Byte Buddy lets it write: those annotated {@code @Advice.Local},
+   * or with an {@code @Advice} annotation that says {@code readOnly = false} ({@code Return}, {@code Argument},
+   * {@code This}...; true unless given). Every other one is read-only to it: no annotation (the advised method's
+   * argument), {@code @Advice.Origin}, a library's own annotation bound to a constant. ({@code @Advice.Unused} takes a
+   * write and drops it, so where it goes does not matter.)
+   */
+  private boolean[] writableParams(int listOff, int count) {
+    boolean[] writable = new boolean[count];
+    int n = Math.min(dex.i32(listOff), count);
+    for (int i = 0; i < n; i++) {
+      int set = dex.i32(listOff + 4 + i * 4);
+      int size = set == 0 ? 0 : dex.i32(set);
+      for (int j = 0; j < size; j++) {
+        DexFile.Cursor cur = dex.new Cursor(setItem(set, j)[1]);
+        String type = dex.type(cur.uleb());
+        if (type.endsWith("/asm/Advice$Local;")
+            || type.contains("/asm/Advice$") && Boolean.FALSE.equals(readElements(cur).get("readOnly"))) {
+          writable[i] = true;
+        }
+      }
+    }
+    return writable;
   }
 
   private void writeParamAnnotations(int listOff, MethodVisitor mv) {

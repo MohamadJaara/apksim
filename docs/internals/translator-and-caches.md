@@ -247,15 +247,25 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `setTimeout-0`, `setTimeout-200`, `setTimeout-3000` and `requestAnimationFrame` after the first frame.
 - **Byte Buddy advice** (`MethodTranslator.parametersInPlace`, `ClassTranslator.isAdvice`): a method annotated
   `@Advice.OnMethodEnter` or `@Advice.OnMethodExit` (any package ending in `/asm/Advice`, so relocated copies too) keeps
-  each parameter register in its argument slot even where the method writes it, with or without debug info. Byte Buddy
+  a parameter it may write in its argument slot, with or without debug info. Byte Buddy
   inlines advice code into the advised method and maps the advice's parameter slots onto that method's, so MockK's and
   Mockito's exit advice set the mocked call's answer with `returned = callable.call()`. Other methods' written
   parameters get a copy at entry (`copyParams`), and the write went to the copy: every inline mock answered null
-  (instrumentation-tests.md, "Inline mocking"). A register D8 also uses for a value of another kind or width (it reuses
-  a dead parameter's register) keeps its copy, or Byte Buddy would write that value into the advised method's
-  argument. Fixture: `testapks/translator-fixture/advice.dex` (`advice/`, built with `javac -g` and D8 `--debug` as a
-  library jar is), whose `TranslatorCheck.adviceParameterCopies` finds a parameter copied at entry in an advice method:
-  5 before, none after. `translate-all.java`: the test app and a large app (96,916 classes) identical; in test APKs
+  (instrumentation-tests.md, "Inline mocking"). The parameters it may write (`ClassTranslator.writableParams`) are those
+  Byte Buddy takes a write to: `@Advice.Local`, and an `@Advice` annotation with `readOnly = false` (`Return`,
+  `Argument`, `This`, `Enter`, `Exit`, `Thrown`, `FieldValue`, `AllArguments`; the default is true). MockK's and
+  Mockito's answers go to `@Advice.Return(readOnly = false)`. The others keep the copy: D8 `--release` reuses a dead
+  parameter's register, and Mockito's `MockMethodAdvice.enter` got its dispatcher stored in the slot of the
+  `@Identifier String` constant ("Cannot write to constant value", so no inline mock was made). A register D8 also uses
+  for a value of another kind or width keeps its copy even when the parameter is writable, or Byte Buddy would write
+  that value into the advised method's argument; one of the same kind cannot be told from a write and is stored in
+  place (none in MockK 1.14.11 or Mockito 5.11.0). Fixture: `testapks/translator-fixture/advice.dex` (`advice/`:
+  `Checks` built with `javac -g` and D8 `--debug` as a library jar is, `Reuse` with D8 `--release`), in which
+  `TranslatorCheck.adviceParameters` finds a writable parameter copied at entry (7 without any of this) and a store to
+  a read-only parameter's slot (4 with every parameter kept in place). Not done: D8 `--release` removes the exit advice's
+  `returned = callable.call()` itself, as nothing reads the parameter after it, so with a test APK dexed that way an
+  inline mock is made but its stubs answer null, whatever the translator does. `translate-all.java`: the test app and a
+  large app (96,916 classes) identical; in test APKs
   only the advice classes (MockK's three, Mockito's `MockMethodAdvice` and two nested ones).
 - **Kotlin's metadata** (`AppClasses.shouldStripKotlinMetadata`, `ClassTranslator`'s `stripKotlinMetadata`): a launch
   leaves out `@kotlin.Metadata` (15-20% of a Kotlin class's annotations, read only through reflection) unless the APK
