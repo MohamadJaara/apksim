@@ -220,9 +220,9 @@ drops, so a dialog opened after the app left touch mode started in it again). In
 past ViewRootImpl's input stages (Robolectric's ShadowUiAutomation, behind UiAutomation.injectInputEvent, UiDevice and
 Espresso's LocalUiController), so the roots switch first (`TouchMode.atWindow` from the DecorView's and
 PopupWindow$PopupDecorView's dispatchTouchEvent/dispatchKeyEvent, and from `ShadowSimUiAutomation.injectInputEvent` for
-any window, keys to `Host.keyTarget`'s). Host's own dispatch has switched already, so the roots' switch changes nothing
-in a running instance. `Instrumentation.setInTouchMode` (and resetInTouchMode) tells the open windows as API 36 does
-(Robolectric's set only the answer for later windows). A window added but not laid out yet when the mode changes (a popup
+any window, keys to `Host.keyTarget`'s). The roots switch in test runs only: a running instance's input has switched in
+Host's own dispatch, and an app that calls its decor view's dispatchKeyEvent itself switches nothing, as on a device.
+`Instrumentation.setInTouchMode` (and resetInTouchMode) tells the open windows as API 36 does (Robolectric's set only the answer for later windows). A window added but not laid out yet when the mode changes (a popup
 shown, then a key at once) takes the new mode at its first traversal: `force` goes over WindowManagerGlobal's
 ViewRootImpls, not the root views (whose AttachInfo, and so getViewRootImpl, comes only with that traversal), and sets
 each one's `mAddedTouchMode`, which the first traversal applies. A test run's next test starts in the mode the last one

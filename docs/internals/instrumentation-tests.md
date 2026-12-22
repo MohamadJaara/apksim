@@ -680,8 +680,15 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   device runs there (runOnMainSync, onActivity, runOnUiThread, lifecycle calls), so a call from inside those still
   throws, as on a device; unlike Room's check it does not need JUnit's frame (a rule's code counts). From another thread
   of a test run the work is posted to the main looper and waited for (`onMainPosted`: Robolectric's
-  `runOnMainSyncNoIdle` runs it on the calling thread in a test run, where `getViewRoots` then threw). In a running
-  instance (a live `am instrument`, whose body has its own thread) the events take the Host's input queue, as
+  `runOnMainSyncNoIdle` runs it on the calling thread in a test run, where `getViewRoots` then threw). A body that waits
+  for that thread in `Thread.join` or an untimed `Future.get` holds the main thread, so neither went on: after 30 s
+  (`-Dapksim.inputTimeout=MS`) the call throws with the main thread's stack, but only when the main thread is in a wait
+  with no end and has not started on the event, so a slow handler or a busy main thread is still waited for. Keys go to
+  `Host.keyTarget`'s window, as touch mode and trackball moves do: Robolectric's choice gave them to a dialog hidden with
+  `Dialog.hide`. A window added but not laid out yet (a dialog shown right before the key) is laid out first
+  (`ShadowSimUiAutomation.keyWindow`), or the key would go to the one below. Not covered: Espresso's own keys
+  (LocalUiController calls Robolectric's injection directly), and touches, which a hidden dialog's window still
+  takes. In a running instance (a live `am instrument`, whose body has its own thread) the events take the Host's input queue, as
   UiAutomation's do. Not done: a trackball move no view takes is not turned into D-pad keys (ViewRootImpl's synthetic
   stage), an open soft keyboard does not see keys first, and `invokeContextMenuAction` (deprecated; a D-pad long press)
   still throws from the body. `Instrumentation.waitForMonitor` and `waitForMonitorWithTimeout` (ActivityMonitor's

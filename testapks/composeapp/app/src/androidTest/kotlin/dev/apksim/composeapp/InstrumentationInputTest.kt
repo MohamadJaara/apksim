@@ -2,6 +2,7 @@ package dev.apksim.composeapp
 
 import android.app.AlertDialog
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -43,6 +44,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,7 +59,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class InstrumentationInputTest {
   @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-  private val instrumentation = InstrumentationRegistry.getInstrumentation()
+  // The display keeps its touch mode from test to test, so an earlier test that ended after a key would leave it off.
+  // Set as the test is made, before the rule starts the activity.
+  private val instrumentation = InstrumentationRegistry.getInstrumentation().also { it.setInTouchMode(true) }
+
+  private val onApksim = Build.FINGERPRINT == "robolectric"
 
   @After
   fun backToTouchMode() {
@@ -96,6 +102,49 @@ class InstrumentationInputTest {
     rule.runOnIdle {
       assertFalse("the dialog", dialog.isShowing)
       assertFalse("the activity stays", rule.activity.isFinishing)
+    }
+  }
+
+  /** A hidden dialog (Dialog.hide) is not the focused window: Back goes to the activity under it. */
+  @Test
+  fun backKeyPassesOverAHiddenDialog() {
+    rule.setContent { Box(Modifier.size(100.dp)) }
+    var backs = 0
+    lateinit var dialog: AlertDialog
+    rule.runOnIdle {
+      rule.activity.onBackPressedDispatcher.addCallback(rule.activity) { backs++ }
+      dialog = AlertDialog.Builder(rule.activity).setMessage("hi").show()
+    }
+    rule.waitUntil(5_000) { dialog.window!!.decorView.hasWindowFocus() }
+    rule.runOnIdle { dialog.hide() }
+    // A device gives the activity's window the focus back a moment later; apksim picks the window as the key comes.
+    if (!onApksim) rule.waitUntil(5_000) { rule.activity.window.decorView.hasWindowFocus() }
+    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    instrumentation.waitForIdleSync()
+    rule.runOnIdle {
+      assertEquals("the activity's back", 1, backs)
+      assertTrue("the hidden dialog is not dismissed", dialog.window!!.decorView.isAttachedToWindow)
+      dialog.dismiss()
+    }
+  }
+
+  /** A dialog shown just before the key, not laid out yet, gets it all the same, not the activity under it. */
+  @Test
+  fun backKeyGoesToADialogJustShown() {
+    assumeTrue("a device moves the focus a moment after show()", onApksim)
+    rule.setContent { Box(Modifier.size(100.dp)) }
+    var backs = 0
+    lateinit var dialog: AlertDialog
+    rule.waitForIdle()
+    rule.activity.runOnUiThread {
+      rule.activity.onBackPressedDispatcher.addCallback(rule.activity) { backs++ }
+      dialog = AlertDialog.Builder(rule.activity).setMessage("hi").show()
+    }
+    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    instrumentation.waitForIdleSync()
+    rule.runOnIdle {
+      assertFalse("the dialog", dialog.isShowing)
+      assertEquals("the activity's back", 0, backs)
     }
   }
 
@@ -274,6 +323,59 @@ class InstrumentationInputTest {
     assertTrue(done.await(10, TimeUnit.SECONDS))
     failure?.let { throw it }
     rule.runOnIdle { assertFalse(shown) }
+  }
+
+  /** Sends Back from a thread of the test's own, with apksim's limit for undelivered input; gives what it threw. */
+  private fun backFromAThread(limitMs: Long, wait: (Thread, CountDownLatch) -> Unit): Throwable? {
+    var failure: Throwable? = null
+    val done = CountDownLatch(1)
+    System.setProperty("apksim.inputTimeout", "$limitMs")
+    try {
+      val sender = Thread {
+        try {
+          instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        } catch (t: Throwable) {
+          failure = t
+        }
+        done.countDown()
+      }
+      sender.start()
+      wait(sender, done)
+    } finally {
+      System.clearProperty("apksim.inputTimeout")
+    }
+    return failure
+  }
+
+  /**
+   * A body in Thread.join holds the main thread the key needs, so on apksim neither would go on: the call gives up and
+   * says where the main thread waits. A device's main thread is free, and the key arrives.
+   */
+  @Test(timeout = 20_000)
+  fun aKeyTheBlockedBodyHoldsBackSaysSo() {
+    assumeTrue("the body has its own thread on a device", onApksim)
+    rule.setContent { Box(Modifier.size(100.dp)) }
+    rule.waitForIdle()
+    val failure = backFromAThread(limitMs = 500) { sender, _ -> sender.join() }
+    assertTrue("$failure", failure is IllegalStateException)
+    assertTrue(failure!!.message!!, failure.message!!.contains("blocked in"))
+    assertTrue("the main thread's stack", failure.cause!!.stackTrace.any { it.methodName == "join" })
+  }
+
+  /** A handler slower than that limit is waited for: only input that never reached the main thread is given up. */
+  @Test
+  fun aSlowHandlerIsWaitedFor() {
+    rule.setContent { Box(Modifier.size(100.dp)) }
+    var backs = 0
+    rule.runOnIdle {
+      rule.activity.onBackPressedDispatcher.addCallback(rule.activity) {
+        Thread.sleep(1_000)
+        backs++
+      }
+    }
+    val failure = backFromAThread(limitMs = 200) { _, done -> assertTrue(done.await(10, TimeUnit.SECONDS)) }
+    failure?.let { throw it }
+    rule.runOnIdle { assertEquals(1, backs) }
   }
 
   /** On the main thread itself the framework refuses, on a device too: the call would wait on its own thread. */

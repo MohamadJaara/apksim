@@ -539,8 +539,9 @@ public final class TestActivities {
    * back callbacks enabled (API 33+ opt-in, the default from 36) ViewRootImpl gives BACK to the window's top
    * OnBackInvokedCallback before the views see it, and Activity.onKeyUp then leaves BACK alone, so the key did
    * nothing. As ViewRootImpl: the up goes to the top callback (an app's, else the activity's own, which ends in
-   * ActivityClient.onBackPressed below); the down is consumed. Keys and touches switch touch mode first, as
-   * ViewRootImpl's early input stage does ({@link TouchMode#atWindow}).
+   * ActivityClient.onBackPressed below); the down is consumed. In a test run keys and touches switch touch mode first,
+   * as ViewRootImpl's early input stage does ({@link TouchMode#atWindow}). A running instance's input has switched it in
+   * Host's dispatch, so there an app that calls its decor view's dispatchKeyEvent itself switches nothing, as on a device.
    */
   @Implements(className = "com.android.internal.policy.DecorView", isInAndroidSdk = false)
   public static class ShadowSimDecorView extends org.robolectric.shadows.ShadowViewGroup {
@@ -548,13 +549,13 @@ public final class TestActivities {
 
     @Implementation
     protected boolean dispatchTouchEvent(android.view.MotionEvent e) {
-      TouchMode.atWindow(realDecor, e);
+      if (testRun()) TouchMode.atWindow(realDecor, e);
       return org.robolectric.util.reflector.Reflector.reflector(DecorViewReflector.class, realDecor).dispatchTouchEvent(e);
     }
 
     @Implementation
     protected boolean dispatchKeyEvent(android.view.KeyEvent e) {
-      if (TouchMode.atWindow(realDecor, e)) return true;  // a navigation key used up by leaving touch mode
+      if (testRun() && TouchMode.atWindow(realDecor, e)) return true;  // a navigation key used up by leaving touch mode
       if (testRun() && e.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK) {
         Activity a = activityOf(realDecor);
         if (a != null && android.window.WindowOnBackInvokedDispatcher.isOnBackInvokedCallbackEnabled(a)) {
@@ -593,13 +594,13 @@ public final class TestActivities {
 
     @Implementation
     protected boolean dispatchTouchEvent(android.view.MotionEvent e) {
-      TouchMode.atWindow(realDecor, e);
+      if (testRun()) TouchMode.atWindow(realDecor, e);
       return org.robolectric.util.reflector.Reflector.reflector(PopupDecorViewReflector.class, realDecor).dispatchTouchEvent(e);
     }
 
     @Implementation
     protected boolean dispatchKeyEvent(android.view.KeyEvent e) {
-      if (TouchMode.atWindow(realDecor, e)) return true;
+      if (testRun() && TouchMode.atWindow(realDecor, e)) return true;
       return org.robolectric.util.reflector.Reflector.reflector(PopupDecorViewReflector.class, realDecor).dispatchKeyEvent(e);
     }
 

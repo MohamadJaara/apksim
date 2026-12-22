@@ -157,7 +157,7 @@ final class TouchMode {
    * it on a device, a touch going down enters touch mode and a navigation or typing key leaves it. Robolectric hands a
    * test's injected input (UiAutomation.injectInputEvent, which UiDevice uses; Espresso's LocalUiController) straight to
    * the root view, past those stages, so on a device an injected tap returned to touch mode and here nothing did.
-   * Host's own dispatch has switched before it gets here, so this changes nothing then. Compose's
+   * The root views call this in test runs only: a running instance's input has switched in Host's dispatch. Compose's
    * performTouchInput/performKeyInput hand events to the Compose view, not the root, and switch nothing, on a device
    * too. True when a key is used up by leaving (the caller then drops it). Main thread.
    */
