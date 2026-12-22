@@ -65,7 +65,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TouchModeInputTest {
   @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-  private val instrumentation = InstrumentationRegistry.getInstrumentation()
+  // The display keeps its touch mode from test to test, so an earlier test that ended after a key would leave it off.
+  // Set as the test is made, before the rule starts the activity.
+  private val instrumentation = InstrumentationRegistry.getInstrumentation().also { it.setInTouchMode(true) }
 
   @After
   fun backToTouchMode() {
@@ -89,7 +91,7 @@ class TouchModeInputTest {
   @Test
   fun aClickableTakesRequestFocusOnlyOutOfTouchMode() {
     rule.setContent { Box(Modifier.size(100.dp).testTag("row").clickable {}) }
-    assertTrue("a test window starts in touch mode, as on a freshly booted emulator", activityInTouchMode())
+    assertTrue("the window starts in the display's mode, touch", activityInTouchMode())
     rule.onNodeWithTag("row").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
     rule.onNodeWithTag("row").assertIsNotFocused()
     injectKey(KeyEvent.KEYCODE_TAB)
