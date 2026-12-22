@@ -363,7 +363,8 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   after its launch has shown and focused it, not inside onResume (before, the launch's focus step found no window:
   "No activity"). `Activity.finishAndRemoveTask` now destroys the caller as finish() does (Robolectric's only marked
   it finishing, so it stayed RESUMED until the test ended). `FinishLifecycleTest` (each case parks in a callback; four
-  of the five failed before, all pass here and on an API 36 emulator). Not done: a device would run a `recreate()`
+  of the five about finishing failed before, and all five pass here and on an API 36 emulator; the three for `recreate()`, a start for the running
+  activity and back fail with `whenSettled` running its work at once, and have not run on an emulator). Not done: a device would run a `recreate()`
   asked for in onPause of a finishing activity between its pause and stop (a relaunch, then the destroy); here it
   waits for the destroy and is dropped. `finishAffinity` still only marks the caller finishing.
 - Compose's test clock posts to the UI thread behind what is queued there on a device; here the test is on the main
