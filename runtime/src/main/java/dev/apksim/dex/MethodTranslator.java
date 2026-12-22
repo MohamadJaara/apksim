@@ -158,6 +158,19 @@ final class MethodTranslator implements Opcodes {
     chunkUnits = units;
   }
 
+  /**
+   * Byte Buddy advice (a method annotated {@code @Advice.OnMethodEnter} or {@code @Advice.OnMethodExit}): Byte Buddy
+   * inlines its code into the advised method and maps its parameter slots onto that method's, so a parameter it writes
+   * ({@code returned = callable.call()} in MockK's and Mockito's exit advice) must be stored in the parameter's own slot,
+   * not in a copy made at entry as other methods' written parameters are (the stubbed answer was lost: a mock returned
+   * null). Each parameter register lives in its argument slot unless a def of another width covers it.
+   */
+  void parametersInPlace() {
+    paramsInPlace = true;
+  }
+
+  private boolean paramsInPlace;
+
   /** Where an interface this method's super calls need as a direct superinterface of the class is reported. */
   void superInterfaces(java.util.function.Consumer<String> sink) {
     superInterfaceSink = sink;
@@ -1718,7 +1731,7 @@ final class MethodTranslator implements Opcodes {
 
   private void emit() {
     boolean doPeep = directPeephole && locals.isEmpty() && cov == null;
-    if (doPeep) computeParamAliases();
+    if (doPeep || paramsInPlace) computeParamAliases();
     boolean[] elideStore = doPeep ? computeElideStore() : null;
     MethodVisitor origMv = mv;
     if (doPeep) {
@@ -2132,11 +2145,22 @@ final class MethodTranslator implements Opcodes {
   private void computeParamAliases() {
     if (insWords == 0 || regs == 0) return;
     boolean[] written = new boolean[regs + 1];
+    // For an advice method's written parameters (paramsInPlace): where wide and narrow defs start, and the kinds
+    // written at each register (K_* bits; UNKNOWN_KIND where the def's kind is not known).
+    boolean[] wideDef = new boolean[regs + 1];
+    boolean[] narrowDef = new boolean[regs + 1];
+    int[] defKinds = new int[regs + 1];
     for (int i = 0; i < count; i++) {
       int dr = defReg(i);
       if (dr >= 0) {
         written[dr] = true;
-        if (defWide(i)) written[dr + 1] = true;
+        if (defWide(i)) {
+          written[dr + 1] = true;
+          wideDef[dr] = true;
+        } else {
+          narrowDef[dr] = true;
+        }
+        if (paramsInPlace) defKinds[dr] |= defNode != null && defNode[i] >= 0 ? resolved(defNode[i]) : UNKNOWN_KIND;
       }
     }
     int[] alias = new int[regs];
@@ -2145,7 +2169,7 @@ final class MethodTranslator implements Opcodes {
     int in = 0;
     int r = regs - insWords;
     if (!isStatic) {
-      if (!written[r]) {
+      if (!written[r] || paramsInPlace && inPlace(r, false, K_OBJ, wideDef, narrowDef, defKinds)) {
         alias[r] = in;
         any = true;
       }
@@ -2157,7 +2181,8 @@ final class MethodTranslator implements Opcodes {
       boolean w = wideParam(p);
       int held = blockState[0] != null && blockState[0][r] >= 0 ? resolved(blockState[0][r]) : k;
       boolean needsConvert = held != k && held != K_OBJ && k != K_OBJ;
-      if (!needsConvert && !written[r] && (!w || !written[r + 1])) {
+      boolean unwritten = !written[r] && (!w || !written[r + 1]);
+      if (!needsConvert && (unwritten || paramsInPlace && inPlace(r, w, k, wideDef, narrowDef, defKinds))) {
         alias[r] = in;
         any = true;
       }
@@ -2165,6 +2190,19 @@ final class MethodTranslator implements Opcodes {
       r += w ? 2 : 1;
     }
     if (any) paramAlias = alias;
+  }
+
+  private static final int UNKNOWN_KIND = 32;
+
+  /**
+   * Whether a written parameter's register can live in the parameter's own slot: every def there is of the
+   * parameter's width and kind. D8 reuses a dead parameter's register for other values (an Object parameter's for a
+   * long, an int's for a String): those stay in a local of their own, or Byte Buddy would write them into the advised
+   * method's argument (or refuse a read-only one).
+   */
+  private static boolean inPlace(int r, boolean w, int kind, boolean[] wideDef, boolean[] narrowDef, int[] defKinds) {
+    if (r > 0 && wideDef[r - 1] || (defKinds[r] & ~kind) != 0) return false;
+    return w ? !narrowDef[r] && !narrowDef[r + 1] && !wideDef[r + 1] && defKinds[r + 1] == 0 : !wideDef[r];
   }
 
   private boolean[] computeElideStore() {

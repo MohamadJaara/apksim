@@ -245,6 +245,18 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   from the frame itself and idle callbacks already use Android uptime. To check the full path, use the
   [Expo example in #1055](https://github.com/aglose/apksim/issues/1055) and verify the rendered text contains
   `setTimeout-0`, `setTimeout-200`, `setTimeout-3000` and `requestAnimationFrame` after the first frame.
+- **Byte Buddy advice** (`MethodTranslator.parametersInPlace`, `ClassTranslator.isAdvice`): a method annotated
+  `@Advice.OnMethodEnter` or `@Advice.OnMethodExit` (any package ending in `/asm/Advice`, so relocated copies too) keeps
+  each parameter register in its argument slot even where the method writes it, with or without debug info. Byte Buddy
+  inlines advice code into the advised method and maps the advice's parameter slots onto that method's, so MockK's and
+  Mockito's exit advice set the mocked call's answer with `returned = callable.call()`. Other methods' written
+  parameters get a copy at entry (`copyParams`), and the write went to the copy: every inline mock answered null
+  (instrumentation-tests.md, "Inline mocking"). A register D8 also uses for a value of another kind or width (it reuses
+  a dead parameter's register) keeps its copy, or Byte Buddy would write that value into the advised method's
+  argument. Fixture: `testapks/translator-fixture/advice.dex` (`advice/`, built with `javac -g` and D8 `--debug` as a
+  library jar is), whose `TranslatorCheck.adviceParameterCopies` finds a parameter copied at entry in an advice method:
+  5 before, none after. `translate-all.java`: the test app and a large app (96,916 classes) identical; in test APKs
+  only the advice classes (MockK's three, Mockito's `MockMethodAdvice` and two nested ones).
 - **Super calls to an interface's default**: HotSpot takes an `invokespecial` of an interface method only through a
   direct superinterface of the caller; ART's invoke-super naming an interface runs that interface's default
   (`FindVirtualMethodForInterfaceSuper` on the named interface) whatever the path to it. R8 leaves calls naming an

@@ -5,7 +5,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 /**
  * Translates .dex fixtures with apksim's translator, loads each into a plain JVM and runs its
@@ -49,6 +56,10 @@ public final class TranslatorCheck {
     // Define the fixture clock before parent delegation can pick up the instrumented framework jar.
     if (index.containsKey("android/os/SystemClock")) loader.findClass("android.os.SystemClock");
     String failures = (String) loader.loadClass("fixture.Checks").getMethod("run").invoke(null);
+    for (Map.Entry<String, Integer> e : index.entrySet()) {
+      byte[] b = new ClassTranslator(dex, e.getValue(), owner -> isInterface(dex, index, parent, owner)).translate();
+      failures += adviceParameterCopies(b);
+    }
     if (!failures.isEmpty()) {
       System.err.print("translator check failed: " + path.getFileName() + "\n" + failures);
       return false;
@@ -105,6 +116,42 @@ public final class TranslatorCheck {
     }
     System.out.println("translator check passed: " + dir.getFileName() + " (" + index.size() + " classes in " + dexes.size() + " DEX files)");
     return true;
+  }
+
+  /**
+   * Byte Buddy inlines an advice method's code and maps its parameter slots onto the advised method's, so a parameter
+   * the advice writes (an exit advice's {@code returned = callable.call()}) must be stored in its own slot, never in a
+   * copy made at entry ({@code xload param; xstore local}): the advised method's return value would stay as it was.
+   */
+  static String adviceParameterCopies(byte[] translated) {
+    ClassNode c = new ClassNode();
+    new ClassReader(translated).accept(c, ClassReader.SKIP_FRAMES);
+    StringBuilder out = new StringBuilder();
+    for (MethodNode m : c.methods) {
+      if (m.instructions.size() == 0 || !isAdvice(m)) continue;
+      int params = (Type.getArgumentsAndReturnSizes(m.desc) >> 2) - ((m.access & Opcodes.ACC_STATIC) != 0 ? 1 : 0);
+      AbstractInsnNode prev = null;
+      for (AbstractInsnNode i = m.instructions.getFirst(); i != null; i = i.getNext()) {
+        if (i.getOpcode() < 0) continue;
+        if (prev instanceof VarInsnNode load && i instanceof VarInsnNode store
+            && load.getOpcode() >= Opcodes.ILOAD && load.getOpcode() <= Opcodes.ALOAD
+            && store.getOpcode() == load.getOpcode() + (Opcodes.ISTORE - Opcodes.ILOAD)
+            && load.var < params && store.var >= params) {
+          out.append(c.name).append('.').append(m.name).append(m.desc).append(": parameter slot ").append(load.var)
+              .append(" copied to local ").append(store.var).append(" (an advice's writes to it would be lost)\n");
+        }
+        prev = i;
+      }
+    }
+    return out.toString();
+  }
+
+  private static boolean isAdvice(MethodNode m) {
+    if (m.visibleAnnotations == null) return false;
+    for (AnnotationNode a : m.visibleAnnotations) {
+      if (a.desc.endsWith("/asm/Advice$OnMethodEnter;") || a.desc.endsWith("/asm/Advice$OnMethodExit;")) return true;
+    }
+    return false;
   }
 
   private static boolean isInterface(DexFile dex, Map<String, Integer> index, ClassLoader parent, String owner) {

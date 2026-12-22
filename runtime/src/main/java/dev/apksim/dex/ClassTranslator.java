@@ -402,6 +402,7 @@ public final class ClassTranslator implements Opcodes {
         try {
           Integer chunkUnits = split.get(m.name() + m.descriptor());
           MethodTranslator mt = new MethodTranslator(dex, mv, chunkUnits != null ? cw : null, m.name(), isInterface, hierarchy, code, name, (access & ACC_STATIC) != 0, m.params(), m.ret(), node == null && PEEPHOLE, refSink);
+          if (annots != null && isAdvice(annots)) mt.parametersInPlace();
           mt.superInterfaces(itf -> {
             if (addedInterfaces.add(itf)) interfacesGrew = true;
           });
@@ -546,6 +547,16 @@ public final class ClassTranslator implements Opcodes {
         av.visitEnd();
       }
     }
+  }
+
+  /** Byte Buddy's {@code Advice.OnMethodEnter} or {@code OnMethodExit} in the set, wherever Byte Buddy was relocated to. */
+  private boolean isAdvice(int set) {
+    int n = dex.i32(set);
+    for (int i = 0; i < n; i++) {
+      String type = dex.type(dex.new Cursor(setItem(set, i)[1]).uleb());
+      if (type.endsWith("/asm/Advice$OnMethodEnter;") || type.endsWith("/asm/Advice$OnMethodExit;")) return true;
+    }
+    return false;
   }
 
   private void writeParamAnnotations(int listOff, MethodVisitor mv) {

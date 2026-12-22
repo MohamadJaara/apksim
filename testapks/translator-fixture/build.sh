@@ -308,3 +308,11 @@ cp "$OUT/monitors/d8/classes.dex" "$HERE/monitors-d8-debug.dex"
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 26 --lib "$ANDROID_JAR" \
   --pg-conf "$OUT/monitors/rules.pro" --output "$OUT/monitors/r8" "$OUT/monitors/in.jar"
 cp "$OUT/monitors/r8/classes.dex" "$HERE/monitors-r8.dex"
+# Byte Buddy advice methods that write their parameters (advice/fixture/Checks.java), dexed by D8 as a debug test APK's
+# libraries are (MockK's agent, Mockito's inline maker). With local variables (-g), as a library jar has them: D8 then
+# keeps a write to a parameter that is not read again.
+mkdir -p "$OUT/advice/classes" "$OUT/advice/dex"
+javac --release 11 -nowarn -g -d "$OUT/advice/classes" $(find "$HERE/advice" -name "*.java")
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --debug --min-api 26 --lib "$ANDROID_JAR" \
+  --output "$OUT/advice/dex" $(find "$OUT/advice/classes" -name "*.class")
+cp "$OUT/advice/dex/classes.dex" "$HERE/advice.dex"
