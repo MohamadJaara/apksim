@@ -234,6 +234,25 @@ class InstrumentationInputTest {
     rule.runOnIdle { assertEquals(1, clicks) }
   }
 
+  /** The click a view posts on its up has run when the call returns, also behind a frame the press asked for. */
+  @Test
+  fun sendPointerSyncRunsThePostedClick() {
+    assumeTrue("a device's main thread may run it a moment later", onApksim)
+    var clicks = 0
+    lateinit var button: Button
+    rule.setContent {
+      AndroidView(factory = { c: Context ->
+        Button(c).apply { text = "tap"; setOnClickListener { clicks++ } }.also { button = it }
+      })
+    }
+    val (x, y) = screenCenter(button)
+    val down = SystemClock.uptimeMillis()
+    instrumentation.sendPointerSync(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0))
+    rule.activity.runOnUiThread { button.requestLayout() }  // a traversal, whose barrier holds what is posted after it
+    instrumentation.sendPointerSync(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0))
+    assertEquals(1, clicks)
+  }
+
   @Test
   fun sendPointerSyncClicksAComposeClickable() {
     var clicks = 0
@@ -300,6 +319,32 @@ class InstrumentationInputTest {
     val now = SystemClock.uptimeMillis()
     instrumentation.sendTrackballEventSync(MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, 1f, 0f, 0))
     rule.runOnIdle { assertEquals(1, moves) }
+  }
+
+  /** As backKeyGoesToADialogJustShown, for a trackball move. */
+  @Test
+  fun sendTrackballEventSyncGoesToADialogJustShown() {
+    assumeTrue("a device moves the focus a moment after show()", onApksim)
+    rule.setContent { Box(Modifier.size(100.dp)) }
+    var moves = 0
+    lateinit var dialog: AlertDialog
+    rule.waitForIdle()
+    rule.activity.runOnUiThread {
+      val view = object : View(rule.activity) {
+        override fun onTrackballEvent(event: MotionEvent): Boolean {
+          moves++
+          return true
+        }
+      }.apply { isFocusable = true; isFocusableInTouchMode = true; minimumHeight = 100 }
+      dialog = AlertDialog.Builder(rule.activity).setView(view).show()
+      view.requestFocus()
+    }
+    val now = SystemClock.uptimeMillis()
+    instrumentation.sendTrackballEventSync(MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, 1f, 0f, 0))
+    rule.runOnIdle {
+      assertEquals(1, moves)
+      dialog.dismiss()
+    }
   }
 
   /** From a thread of the test's own, as on a device: the call returns once the event has been handled. */
@@ -369,7 +414,8 @@ class InstrumentationInputTest {
     var backs = 0
     rule.runOnIdle {
       rule.activity.onBackPressedDispatcher.addCallback(rule.activity) {
-        Thread.sleep(1_000)
+        // An untimed wait, as the blocked body's: only that the handler has started tells the two apart.
+        Thread { Thread.sleep(1_000) }.also { it.start() }.join()
         backs++
       }
     }

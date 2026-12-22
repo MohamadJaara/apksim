@@ -675,8 +675,9 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   `UiAutomation.injectInputEvent` (`ShadowSimUiAutomation.deliver`, without connecting UiAutomation), so touch mode
   switches as ViewRootImpl's early stage does: a typing or navigation key leaves it, a touch down enters it, Back leaves
   it alone. On the main thread the call then runs what the handling queued for now, up to a marker
-  (`TestActivities.runInputWork`: a View's click posted on its up), as a device's main thread does while its test thread
-  goes on. "The body" is `TestActivities.onInstrumentationThread`: the main thread outside a dispatch and outside work a
+  (`TestActivities.runInputWork`: a View's click posted on its up; with `--realtime-clock` it waits for the frame whose
+  traversal barrier holds the marker, or a dialog just shown stayed at 0x0 and Back went under it), as a device's main
+  thread does while its test thread goes on. "The body" is `TestActivities.onInstrumentationThread`: the main thread outside a dispatch and outside work a
   device runs there (runOnMainSync, onActivity, runOnUiThread, lifecycle calls), so a call from inside those still
   throws, as on a device; unlike Room's check it does not need JUnit's frame (a rule's code counts). From another thread
   of a test run the work is posted to the main looper and waited for (`onMainPosted`: Robolectric's

@@ -479,13 +479,16 @@ public final class TestActivities {
    * After input the test body delivered on the main thread (Instrumentation.send*Sync): runs what handling it queued
    * on the main thread for now, up to a marker posted after it (a click a view posts on its up, a dialog's dismissal),
    * as a device's main thread does while its test thread goes on. Bounded by the marker: work posted for later, a
-   * frame loop, stays queued, and the clock does not move.
+   * frame loop, stays queued, and the clock does not move. With --realtime-clock a traversal waits for the next vsync
+   * and its sync barrier holds the marker (a new dialog's first one, a layout asked for before a click), while the
+   * looper counts as idle: so there it waits for that frame, in real time.
    */
   static void runInputWork() {
     org.robolectric.shadows.ShadowLooper main = Shadow.extract(Looper.getMainLooper());
     boolean[] reached = {false};
     new Handler(Looper.getMainLooper()).post(() -> reached[0] = true);
-    runDue(main, () -> reached[0], System.nanoTime() + TimeUnit.SECONDS.toNanos(5));
+    if (RealTimeClock.requested()) pumpUntil(() -> reached[0], TimeUnit.SECONDS.toNanos(5));
+    else runDue(main, () -> reached[0], System.nanoTime() + TimeUnit.SECONDS.toNanos(5));
   }
 
   /**

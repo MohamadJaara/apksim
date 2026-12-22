@@ -569,7 +569,7 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
       // ViewRootImpl gives a trackball move to the focused window's views; Robolectric (and the Host's queue) would
       // take it for a touch. Not turned into D-pad keys when no view takes it, as ViewRootImpl's synthetic stage does.
       return onMainPosted(() -> {
-        View root = Host.keyTarget(Host.rootViews());
+        View root = keyWindow();
         return root != null && root.dispatchTrackballEvent(m);
       });
     }
@@ -658,20 +658,23 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
   private static final java.util.Set<String> DROPPED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
   /**
-   * The window a key goes to ({@link Host#keyTarget}), null for none; main thread. A window just added (a dialog shown
-   * right before the key) has no size until its first traversal, so keyTarget passes over it to the one below. On a
-   * device the main thread runs that traversal before it gets the key, so from the test body it runs here first.
+   * The window a key or trackball move goes to ({@link Host#keyTarget}), null for none; main thread. A
+   * window just added (a dialog shown right before the key) has no size until its first traversal, so keyTarget passes
+   * over it to the one below. On a device the main thread runs that traversal before it gets the key, so from the test
+   * body it runs here first, and with it the window focus change show() posted: one that came between a key's down and
+   * up would lose the press.
    */
   private static View keyWindow() {
-    List<View> roots = Host.rootViews();
-    for (View r : roots) {
-      if (r.getVisibility() != View.VISIBLE || r.isAttachedToWindow()) continue;
-      if (!TestActivities.onInstrumentationThread()) break;
-      TestActivities.runInputWork();
-      roots = Host.rootViews();
-      break;
+    if (windowPending() && TestActivities.onInstrumentationThread()) TestActivities.runInputWork();
+    return Host.keyTarget(Host.rootViews());
+  }
+
+  /** Whether a window that is shown has not had its first traversal, which attaches its views and gives it a size. */
+  private static boolean windowPending() {
+    for (View r : Host.rootViews()) {
+      if (r.getVisibility() == View.VISIBLE && !r.isAttachedToWindow()) return true;
     }
-    return Host.keyTarget(roots);
+    return false;
   }
 
   /** Queues input with the Host and, when SYNC, waits until the Host has dispatched it, as a device's injection does. */
