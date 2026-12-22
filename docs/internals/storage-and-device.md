@@ -227,7 +227,7 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   says who is in front: one stderr line). `addAppTask` answers -1. Not done: there is no Recents screen, so an app whose last activity has finished has no
   task, where a device keeps the entry until it is removed; none in Application.onCreate before the first activity; `moveTaskTo` and
   `requestWindowingLayer` never call back; `getRunningTasks` and `getRecentTasks` are still empty; `Activity.finishAndRemoveTask` finishes
-  only the caller (a device takes the rest of its task too), and `isTaskRoot` is Robolectric's (true).
+  only the caller (a device takes the rest of its task too; in a test run it is destroyed as finish() does, `FinishLifecycleTest`), and `isTaskRoot` is Robolectric's (true).
 - `ShadowSimBatteryManager`: the properties come from the sticky ACTION_BATTERY_CHANGED (`SystemBroadcasts.battery`: full, discharging, as before; now with its
   icon, cycle count and charging status), so the two agree, also after a sticky broadcast a test sends. 4,000 mAh when full; the current is negative while
   discharging. The energy counter stays `Long.MIN_VALUE`, as on the emulator.

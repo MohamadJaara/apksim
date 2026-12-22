@@ -497,8 +497,9 @@ public final class TestActivities {
    * The activity's side of back and finish. Robolectric's onBackPressed only calls finish(), where Android 16 runs
    * Activity.onBackInvoked: ActivityClient.onBackPressed, which moves a launcher task's root to the background (see
    * below). And its finish() only marks the activity finishing; the system would then pause, stop and destroy it and
-   * resume the one below, which Host does in its own stack and is done here for a test run. (ActivityScenario's
-   * close finishes and destroys at once, so it finds it destroyed already.)
+   * resume the one below, which Host does in its own stack and is done here for a test run (finished).
+   * ActivityScenario's close calls finish() and then pauses, stops and destroys the activity itself, so that post
+   * finds it destroyed.
    */
   @Implements(Activity.class)
   public static class ShadowSimActivity extends org.robolectric.shadows.ShadowActivity {
@@ -550,7 +551,8 @@ public final class TestActivities {
      * runs inside another. The relaunch is a configuration change of this activity (Host.recreate), as the `recreate`
      * command: Robolectric's ActivityController.recreate() left the new window detached and threw an NPE in
      * windowFocusChanged waiting for its focus, which ended the app (issue 410: an in-app theme switch). Running
-     * instances only; test runs keep Robolectric's.
+     * instances only; test runs keep Robolectric's posted ActivityController.recreate, held while another lifecycle
+     * transition runs and dropped once the activity is destroyed.
      */
     private volatile boolean recreatePending;
 
@@ -558,7 +560,17 @@ public final class TestActivities {
     @Override
     protected void recreate() {
       if (testRun()) {
-        super.recreate();
+        ActivityController<?> c = controller(realActivity);
+        if (c == null) {
+          super.recreate();  // Robolectric's exception for an activity no controller manages
+          return;
+        }
+        // Robolectric's: a message that recreates the controller's activity. Not inside another lifecycle transition,
+        // and not once that activity is destroyed (ActivityThread drops a relaunch whose record is gone, where
+        // Robolectric threw "destroyed already").
+        post(() -> ActivityController.whenSettled(() -> {
+          if (!c.get().isDestroyed()) c.recreate();
+        }));
         return;
       }
       if (recreatePending) return;
@@ -600,7 +612,13 @@ public final class TestActivities {
     @Override
     protected void finishAndRemoveTask() {
       Exits.finishing(realActivity, "finishAndRemoveTask");
+      Bundles.finishing(realActivity);
       super.finishAndRemoveTask();
+      // Destroyed as finish() is (Robolectric's only marks it finishing); in a running instance Host's loop does it.
+      if (testRun()) {
+        Activity a = realActivity;
+        post(() -> finished(a));
+      }
     }
 
     /**
@@ -662,7 +680,18 @@ public final class TestActivities {
     Host.arrange(controllers(withWindows()), false, true);
   }
 
+  /**
+   * The system's side of finishing {@code a}: paused, stopped and destroyed, then what it covered comes back. Never
+   * inside another lifecycle transition (ActivityController.whenSettled): a main-thread park in onStop runs the main
+   * queue here, and ActivityScenario.close's own finish() posted this, which then ran between the controller's stop
+   * and its destroy, so the activity was destroyed before it was stopped and then once more. Once a controller (a
+   * scenario's close, moveToState(DESTROYED)) has destroyed it, nothing is left to do.
+   */
   static void finished(Activity a) {
+    ActivityController.whenSettled(() -> finishedNow(a));
+  }
+
+  private static void finishedNow(Activity a) {
     ActivityController<?> c = controller(a);
     if (c == null || a.isDestroyed()) return;
     // One that finished while stopped (below the top, or with its task in the background) uncovers nothing; one in
@@ -1167,12 +1196,12 @@ public final class TestActivities {
       boolean fromLauncher = in != null && Intent.ACTION_MAIN.equals(in.getAction()) && in.hasCategory(Intent.CATEGORY_LAUNCHER);
       Activity a = target;
       if (fromLauncher) {
-        post(() -> {
+        post(() -> ActivityController.whenSettled(() -> {
           ActivityController<?> c = controller(a);
-          if (c == null || a.isFinishing()) return;
+          if (c == null || a.isFinishing() || a.isDestroyed()) return;
           a.moveTaskToBack(true);
           Host.arrange(controllers(withWindows()), true);  // the task's activities stopped, their windows hidden
-        });
+        }));
       } else {
         try {
           callback.requestFinish();
@@ -1518,7 +1547,7 @@ public final class TestActivities {
       Restarts.started(intent);  // running instances: a start just before an exit is the app restarting (issue 658)
       if (testRun() && requestCode < 0) {
         Intent copy = new Intent(intent);
-        post(() -> deliverToRunning(copy));
+        post(() -> ActivityController.whenSettled(() -> deliverToRunning(copy)));  // not inside a pause or stop
       }
       return r;
     }
