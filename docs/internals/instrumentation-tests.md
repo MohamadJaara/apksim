@@ -646,6 +646,10 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   the old error, after `[apksim] Java agent not loaded: ...`; an agent another library loads after apksim's runs after
   the frames pass, so its classes keep no frames; a live `am instrument` through `--adb` in a running instance (not a
   test run) loads it too but prints the JDK's dynamic-agent warning.
+- Kotlin's metadata: a test process keeps every APK's `@kotlin.Metadata`, which launches of an app without kotlin-reflect
+  leave out (translator-and-caches.md, "Kotlin's metadata"): MockK, which brings kotlin-reflect in the test APK only,
+  tells an app's suspend function by it, and failed every `coEvery` on one with a concrete argument ("no answer found",
+  the continuation matched with `eq`). `MockkTest.aSuspendFunctionOfTheAppIsStubbed`, `theAppsClassesKeepKotlinMetadata`.
 - In app code everywhere (the translator): `KeyStore.getDefaultType()` is "BKS", Android's, with Bouncy Castle added
   after the JDK's providers (`KeyStores`), and AES/GCM set up again with the same key and IV is allowed, as Android's
   provider allows it (`Ciphers`: unsafe, but what the app gets on a device); `android.net.ssl.SSLSockets` supports

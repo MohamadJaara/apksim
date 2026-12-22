@@ -257,6 +257,22 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   library jar is), whose `TranslatorCheck.adviceParameterCopies` finds a parameter copied at entry in an advice method:
   5 before, none after. `translate-all.java`: the test app and a large app (96,916 classes) identical; in test APKs
   only the advice classes (MockK's three, Mockito's `MockMethodAdvice` and two nested ones).
+- **Kotlin's metadata** (`AppClasses.shouldStripKotlinMetadata`, `ClassTranslator`'s `stripKotlinMetadata`): a launch
+  leaves out `@kotlin.Metadata` (15-20% of a Kotlin class's annotations, read only through reflection) unless the APK
+  brings kotlin-reflect, Moshi's `KotlinJsonAdapterFactory` or Jackson's `KotlinModule`; `-Dapksim.stripKotlinMetadata=false`
+  keeps it. Classes translated without it are cached apart (`ClassCache.open`'s `-nokm` suffix), and DEX files the
+  app loads at run time follow the app's choice. A test process (`--instrument`, and `ApkAot`'s cache for a pair of
+  APKs, `AppClasses.forTestHints`, whose classes such a process loads) keeps it for every APK whatever they bring, as a
+  device does: the decision used to look at the app APK (and a test APK's target) only, so when only the test APK had
+  kotlin-reflect (MockK brings it), MockK read an app's suspend function as a Java method ending in an ordinary
+  argument, matched the continuation with `eq` and found no answer (`MockKException: no answer found ... eq(continuation
+  {})`). Keeping it for test runs rather than when the test APK has kotlin-reflect covers what reads it without
+  kotlin-reflect too (Moshi's `ClassJsonAdapter` refuses a class with it, a test may ask for it). A test run of an app
+  without kotlin-reflect now uses the cache without the suffix, not the launches'. `MockkTest.aSuspendFunctionOfTheAppIsStubbed`
+  and `theAppsClassesKeepKotlinMetadata` (the app's `Greeter`): both failed before, pass now and on an API 36
+  emulator, and pass on the pair's startup cache (`APKSIM_TEST_AOT=1`), whose app classes carry the annotation where
+  the launch cache's do not. Not done: a launch still leaves it out for a library outside the list that reads it without kotlin-reflect
+  (Moshi's reflective adapter, kotlinx-metadata-jvm).
 - **Super calls to an interface's default**: HotSpot takes an `invokespecial` of an interface method only through a
   direct superinterface of the caller; ART's invoke-super naming an interface runs that interface's default
   (`FindVirtualMethodForInterfaceSuper` on the named interface) whatever the path to it. R8 leaves calls naming an

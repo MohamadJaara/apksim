@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,6 +85,26 @@ class MockkTest {
     coEvery { switcher.switch(any()) } returns "stubbed"
     assertEquals("stubbed", switcher.switch("work"))
     coVerify(exactly = 1) { switcher.switch("work") }
+  }
+
+  /**
+   * A suspend function of the app's, stubbed for one argument. MockK reads the app class's `@kotlin.Metadata` (through
+   * kotlin-reflect, which only the test APK has) to know the function suspends, and leaves its continuation out of the
+   * match; without the metadata it matched the recording's continuation with `eq`, found no answer and threw.
+   */
+  @Test
+  fun aSuspendFunctionOfTheAppIsStubbed() = runBlocking {
+    val greeter = mockk<Greeter>()
+    coEvery { greeter.greet("you") } returns "stubbed"
+    assertEquals("stubbed", greeter.greet("you"))
+    coVerify(exactly = 1) { greeter.greet("you") }
+  }
+
+  /** What a device's app classes carry for any reflection library in the test APK: Kotlin's metadata. */
+  @Test
+  fun theAppsClassesKeepKotlinMetadata() {
+    assertNotNull(Greeter::class.java.getAnnotation(Metadata::class.java))
+    assertTrue(Greeter::greet.isSuspend)
   }
 
   /** Stubbed with coEvery, called from a coroutine the main thread starts (a view model's), which goes on after it. */
