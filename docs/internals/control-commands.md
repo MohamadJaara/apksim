@@ -222,6 +222,8 @@ Espresso's LocalUiController), so the roots switch first (`TouchMode.atWindow` f
 PopupWindow$PopupDecorView's dispatchTouchEvent/dispatchKeyEvent, and from `ShadowSimUiAutomation.injectInputEvent` for
 any window, keys to `Host.keyTarget`'s). The roots switch in test runs only: a running instance's input has switched in
 Host's own dispatch, and an app that calls its decor view's dispatchKeyEvent itself switches nothing, as on a device.
+In a test run the roots cannot tell who calls them: a test that calls a decor view's dispatchKeyEvent or
+dispatchTouchEvent itself switches the mode, and a key may be used up by that, where a device would do neither.
 `Instrumentation.setInTouchMode` (and resetInTouchMode) tells the open windows as API 36 does (Robolectric's set only the answer for later windows). A window added but not laid out yet when the mode changes (a popup
 shown, then a key at once) takes the new mode at its first traversal: `force` goes over WindowManagerGlobal's
 ViewRootImpls, not the root views (whose AttachInfo, and so getViewRootImpl, comes only with that traversal), and sets
